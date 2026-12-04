@@ -1,0 +1,42 @@
+using FreakFixer.Api.Data;
+using FreakFixer.Api.Models;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
+
+namespace FreakFixer.Api.Services;
+
+public sealed class AppointmentService(ClinicDbContext db)
+{
+    public async Task<(Appointment? Appointment, string? Error)> BookAsync(string clientId, string email, BookAppointmentRequest request, CancellationToken cancellationToken)
+    {
+        var service = await db.Services.SingleOrDefaultAsync(x => x.Id == request.ServiceId && x.IsActive, cancellationToken);
+        var practitioner = await db.Practitioners.SingleOrDefaultAsync(x => x.Id == request.PractitionerId && x.IsActive, cancellationToken);
+        if (service is null || practitioner is null) return (null, "Choose an active service and practitioner.");
+        var start = DateTime.SpecifyKind(request.StartUtc, DateTimeKind.Utc);
+        if (start <= DateTime.UtcNow) return (null, "Choose a future appointment time.");
+        var clinicLocal = TimeZoneInfo.ConvertTimeFromUtc(start, ClinicTimeZone);
+        var endLocal = clinicLocal.AddMinutes(service.DurationMinutes);
+        if (clinicLocal.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || clinicLocal.TimeOfDay < TimeSpan.FromHours(9) || endLocal.TimeOfDay > TimeSpan.FromHours(17))
+            return (null, "Appointments must fit within Monday to Friday, 9:00 AM to 5:00 PM (Montréal time).");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var end = start.AddMinutes(service.DurationMinutes);
+        var conflict = await db.Appointments.AnyAsync(x => x.Status == AppointmentStatus.Booked &&
+            (x.PractitionerId == practitioner.Id || x.ClientId == clientId) && start < x.EndUtc && end > x.StartUtc, cancellationToken);
+        if (conflict) return (null, "That time overlaps another appointment for you or the practitioner.");
+        var appointment = new Appointment { ClientId = clientId, ClientEmail = email, ServiceId = service.Id, PractitionerId = practitioner.Id, StartUtc = start, EndUtc = end };
+        db.Appointments.Add(appointment);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (appointment, null);
+    }
+
+    public static TimeZoneInfo ClinicTimeZone
+    {
+        get
+        {
+            try { return TimeZoneInfo.FindSystemTimeZoneById("America/Toronto"); }
+            catch (TimeZoneNotFoundException) { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); }
+        }
+    }
+}

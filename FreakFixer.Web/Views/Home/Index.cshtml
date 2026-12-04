@@ -1,0 +1,21 @@
+@model List<FreakFixer.Web.Models.ServiceCard>
+@{ ViewData["Title"] = "FreakFixer Clinic"; }
+<section class="hero rounded-4 p-5 mb-5">
+    <p class="eyebrow">FREAKFIXER CLINIC · MONTRÉAL</p>
+    <h1>Feel like yourself,<br />with expert care.</h1>
+    <p class="lead">Thoughtful consultations and cosmetic care, scheduled around you.</p>
+    @if (User.Identity?.IsAuthenticated == true) { <a class="btn btn-light btn-lg" asp-controller="Appointments" asp-action="Book">Book an appointment</a> }
+    else { <a class="btn btn-light btn-lg" asp-controller="Account" asp-action="Register">Create an account</a> }
+</section>
+<div class="d-flex align-items-end justify-content-between mb-3"><div><p class="eyebrow">OUR SERVICES</p><h2>Care that fits your goals</h2></div></div>
+<div class="row g-3">
+@foreach (var service in Model)
+{
+    <div class="col-md-6 col-xl-4"><article class="service-card h-100">
+        <span class="tag">@service.Category</span><h3>@service.Name</h3><p>@service.Description</p>
+        <div class="service-meta"><span>@service.DurationMinutes min</span><strong>@service.Price.ToString("C0", System.Globalization.CultureInfo.GetCultureInfo("en-CA"))</strong></div>
+        @if (User.Identity?.IsAuthenticated == true) { <a asp-controller="Appointments" asp-action="Book" asp-route-serviceId="@service.Id">Choose a time →</a> }
+        else { <a asp-controller="Account" asp-action="Login">Sign in to book →</a> }
+    </article></div>
+}
+</div>

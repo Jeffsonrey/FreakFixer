@@ -1,0 +1,6 @@
+@FreakFixer.Api_HostAddress = http://localhost:5036
+
+GET {{FreakFixer.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

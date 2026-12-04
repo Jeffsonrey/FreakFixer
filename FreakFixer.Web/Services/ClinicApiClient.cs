@@ -1,0 +1,73 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using FreakFixer.Web.Models;
+
+namespace FreakFixer.Web.Services;
+
+public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor context, JwtTokenFactory tokens)
+{
+    public sealed record ServiceWrite(string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, bool IsActive);
+    public sealed record CategoryOption(int Id, string Name);
+    private async Task<HttpRequestMessage> Request(HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, path);
+        var principal = context.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated == true) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Create(principal));
+        return request;
+    }
+
+    public async Task<List<ServiceCard>> GetServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/catalog/services", ct);
+    public async Task<List<PractitionerOption>> GetPractitioners(CancellationToken ct = default) => await Get<List<PractitionerOption>>("api/catalog/practitioners", ct);
+    public async Task<List<AppointmentCard>> GetMine(CancellationToken ct = default) => await Get<List<AppointmentCard>>("api/appointments/mine", ct);
+    public async Task<List<AppointmentCard>> GetAll(CancellationToken ct = default) => await Get<List<AppointmentCard>>("api/appointments/admin/all", ct);
+    public async Task<List<CategoryOption>> GetCategories(CancellationToken ct = default) => await Get<List<CategoryOption>>("api/catalog/categories", ct);
+    public async Task<List<ServiceCard>> GetAdminServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/admin/services", ct);
+    public async Task<List<DateTime>> GetAvailability(int service, int practitioner, DateOnly date, CancellationToken ct = default) =>
+        await Get<List<DateTime>>($"api/appointments/availability?serviceId={service}&practitionerId={practitioner}&date={date:yyyy-MM-dd}", ct);
+
+    public async Task<(bool Success, string? Error)> Book(int service, int practitioner, DateTime startUtc, CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Post, "api/appointments");
+        request.Content = JsonContent.Create(new { serviceId = service, practitionerId = practitioner, startUtc });
+        using var response = await http.SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) return (true, null);
+        return (false, await ReadError(response, ct));
+    }
+
+    public async Task<(bool Success, string? Error)> Cancel(int id, CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Post, $"api/appointments/{id}/cancel");
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    public async Task<(bool Success, string? Error)> SaveService(ServiceWrite service, int? id = null, CancellationToken ct = default)
+    {
+        using var request = await Request(id.HasValue ? HttpMethod.Put : HttpMethod.Post, id.HasValue ? $"api/admin/services/{id}" : "api/admin/services");
+        request.Content = JsonContent.Create(service);
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    public async Task<(bool Success, string? Error)> ArchiveService(int id, CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Delete, $"api/admin/services/{id}");
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    private async Task<T> Get<T>(string path, CancellationToken ct)
+    {
+        using var request = await Request(HttpMethod.Get, path);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(ct) ?? throw new InvalidOperationException("The clinic API returned an empty response.");
+    }
+
+    private static async Task<string> ReadError(HttpResponseMessage response, CancellationToken ct)
+    {
+        var body = await response.Content.ReadAsStringAsync(ct);
+        try { return System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("message").GetString() ?? "The request could not be completed."; }
+        catch { return body.Length > 0 ? body : "The request could not be completed."; }
+    }
+}

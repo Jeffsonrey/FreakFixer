@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FreakFixer.Api/FreakFixer.Api.csproj" />
+  <Project Path="FreakFixer.Web/FreakFixer.Web.csproj" />
+</Solution>

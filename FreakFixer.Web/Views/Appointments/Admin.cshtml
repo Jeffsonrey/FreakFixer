@@ -1,0 +1,6 @@
+@model List<FreakFixer.Web.Models.AppointmentCard>
+@{ ViewData["Title"] = "Clinic appointments"; var tz = FreakFixer.Web.Services.ClinicClock.TimeZone; }
+<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>All appointments</h1></div>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Time (Montréal)</th><th>Client</th><th>Service</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>
+@foreach (var item in Model) { var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(item.StartUtc, DateTimeKind.Utc), tz); <tr><td>@local.ToString("MMM d, yyyy · h:mm tt")</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@item.Practitioner</td><td>@item.Status</td><td>@if (item.Status == "Booked") { <form asp-action="AdminCancel" method="post"><input type="hidden" name="id" value="@item.Id"/><button class="btn btn-outline-danger btn-sm">Cancel</button></form> }</td></tr> }
+</tbody></table></div>

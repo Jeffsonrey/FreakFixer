@@ -1,0 +1,26 @@
+@model List<FreakFixer.Web.Models.ServiceCard>
+@{ ViewData["Title"] = "Manage services"; var categories = (List<FreakFixer.Web.Services.ClinicApiClient.CategoryOption>)ViewBag.Categories; }
+<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>Manage services</h1><p>Add or update the treatments shown in the public catalog.</p></div>
+@if (TempData["Message"] is not null) { <div class="alert alert-success">@TempData["Message"]</div> }@if (TempData["Error"] is not null) { <div class="alert alert-danger">@TempData["Error"]</div> }
+<section class="booking-card mb-4"><h2 class="h4">Add a service</h2><form asp-action="Save" method="post" class="row g-3">
+    <div class="col-md-6"><label class="form-label">Name</label><input name="Name" class="form-control" required maxlength="100" /></div>
+    <div class="col-md-3"><label class="form-label">Category</label><select name="CategoryId" class="form-select">@foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }</select></div>
+    <div class="col-md-3"><label class="form-label">Duration (minutes)</label><input name="DurationMinutes" type="number" min="15" max="480" value="30" class="form-control" /></div>
+    <div class="col-md-3"><label class="form-label">Price ($)</label><input name="Price" type="number" min="0" step="0.01" class="form-control" /></div>
+    <div class="col-md-7"><label class="form-label">Description</label><input name="Description" class="form-control" maxlength="500" /></div>
+    <div class="col-md-2 d-flex align-items-end"><button class="btn btn-dark">Add service</button></div>
+</form></section>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Service</th><th>Category</th><th>Duration</th><th>Price</th><th>State</th><th></th></tr></thead><tbody>
+@foreach (var s in Model)
+{
+    <tr><td colspan="6"><form asp-action="Save" method="post" class="row g-2 align-items-center"><input type="hidden" name="Id" value="@s.Id" />
+        <div class="col-lg-3"><input name="Name" value="@s.Name" class="form-control" required /></div>
+        <div class="col-lg-2"><select name="CategoryId" class="form-select">@foreach (var c in categories) { <option value="@c.Id" selected="@(c.Id == s.CategoryId)">@c.Name</option> }</select></div>
+        <div class="col-lg-1"><input name="DurationMinutes" type="number" min="15" max="480" value="@s.DurationMinutes" class="form-control" /></div>
+        <div class="col-lg-1"><input name="Price" type="number" min="0" step="0.01" value="@s.Price" class="form-control" /></div>
+        <div class="col-lg-2"><input name="Description" value="@s.Description" class="form-control" /></div>
+        <div class="col-lg-1"><label><input name="IsActive" type="checkbox" value="true" checked="@s.IsActive" /> Active</label><input name="IsActive" type="hidden" value="false" /></div>
+        <div class="col-lg-2 d-flex gap-2"><button class="btn btn-outline-dark btn-sm">Save</button>@if (s.IsActive) { <button class="btn btn-outline-danger btn-sm" formaction="@Url.Action("Archive")" name="id" value="@s.Id">Archive</button> }</div>
+    </form></td></tr>
+}
+</tbody></table></div>

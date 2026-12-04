@@ -1,0 +1,10 @@
+@model FreakFixer.Web.Models.BookingViewModel
+@{ ViewData["Title"] = "Book an appointment"; var tz = FreakFixer.Web.Services.ClinicClock.TimeZone; }
+<div class="page-heading"><p class="eyebrow">APPOINTMENTS</p><h1>Find a time that works</h1><p>Appointments are available Monday to Friday, 9:00 AM–5:00 PM Montréal time.</p></div>
+<div class="booking-card"><form asp-action="Book" method="post"><div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    <label class="form-label" for="ServiceId">Service</label><select class="form-select mb-3" asp-for="ServiceId"><option value="">Choose a service</option>@foreach (var s in Model.Services) { <option value="@s.Id">@s.Name — @s.DurationMinutes min — @s.Price.ToString("C0", System.Globalization.CultureInfo.GetCultureInfo("en-CA"))</option> }</select>
+    <label class="form-label" for="PractitionerId">Practitioner</label><select class="form-select mb-3" asp-for="PractitionerId">@foreach (var p in Model.Practitioners) { <option value="@p.Id">@p.Name · @p.Specialty</option> }</select>
+    <label class="form-label" for="Date">Date</label><input class="form-control mb-3" type="date" name="Date" id="Date" value="@Model.Date.ToString("yyyy-MM-dd")" min="@DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Date).ToString("yyyy-MM-dd")" />
+    <button class="btn btn-outline-dark" name="action" value="slots">Show available times</button>
+    @if (Model.SlotsUtc.Count > 0) { <hr /><h2 class="h5">Available times</h2><div class="slot-list">@foreach (var slot in Model.SlotsUtc) { var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(slot, DateTimeKind.Utc), tz); <label class="slot"><input type="radio" asp-for="SelectedStartUtc" value="@slot.ToString("O")" /> @local.ToString("ddd, MMM d · h:mm tt")</label> }</div><button class="btn btn-dark mt-3" name="action" value="book">Confirm booking</button> }
+</form></div>
