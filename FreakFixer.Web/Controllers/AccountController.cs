@@ -53,11 +53,14 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
     }
 
     [AllowAnonymous]
-    public IActionResult ExternalLogin(string provider, string? returnUrl = null)
+    public async Task<IActionResult> ExternalLogin(string provider, string? returnUrl = null)
     {
         if (provider is not ("Google" or "Facebook")) return BadRequest("Unsupported sign-in provider.");
+        // A provider without configured keys is never registered; send the user back instead of throwing.
+        var configured = await signIn.GetExternalAuthenticationSchemesAsync();
+        if (!configured.Any(scheme => scheme.Name == provider)) return RedirectToAction(nameof(Login), new { externalError = true });
         var redirect = Url.Action(nameof(ExternalCallback), new { returnUrl })!;
-        return Challenge(signIn.ConfigureExternalAuthenticationProperties(provider, redirect));
+        return Challenge(signIn.ConfigureExternalAuthenticationProperties(provider, redirect), provider);
     }
 
     [AllowAnonymous]

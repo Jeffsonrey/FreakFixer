@@ -1,0 +1,15 @@
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<ApplicationUser> SignInManager
+@{
+    // Only providers whose keys are configured are registered, so only those get a button.
+    var configured = (await SignInManager.GetExternalAuthenticationSchemesAsync()).Select(scheme => scheme.Name).ToHashSet();
+    var providers = new[] { "Google", "Facebook" }.Where(configured.Contains).ToList();
+}
+@if (providers.Count > 0)
+{
+    <div class="divider">or continue with</div>
+    @foreach (var provider in providers)
+    {
+        <a class="btn btn-outline-secondary w-100 mb-2" asp-action="ExternalLogin" asp-route-provider="@provider">Continue with @provider</a>
+    }
+}
