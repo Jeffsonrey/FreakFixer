@@ -8,11 +8,15 @@ using Microsoft.AspNetCore.Authentication.OAuth;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("ClinicDatabase")
     ?? throw new InvalidOperationException("Connection string 'ClinicDatabase' is required.");
-builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connection));
+builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+// Keys that sign login cookies and form tokens live in the database, so signing in keeps
+// working across restarts, redeploys and multiple copies of the site (e.g. on Azure).
+builder.Services.AddDataProtection().PersistKeysToDbContext<ApplicationDbContext>().SetApplicationName("FreakFixer");
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
         options.User.RequireUniqueEmail = true;

@@ -19,16 +19,23 @@ public sealed class AppointmentService(ClinicDbContext db)
         if (clinicLocal.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || clinicLocal.TimeOfDay < TimeSpan.FromHours(9) || endLocal.TimeOfDay > TimeSpan.FromHours(17))
             return (null, "Appointments must fit within Monday to Friday, 9:00 AM to 5:00 PM (Montréal time).");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var end = start.AddMinutes(service.DurationMinutes);
-        var conflict = await db.Appointments.AnyAsync(x => x.Status == AppointmentStatus.Booked &&
-            (x.PractitionerId == practitioner.Id || x.ClientId == clientId) && start < x.EndUtc && end > x.StartUtc, cancellationToken);
-        if (conflict) return (null, "That time overlaps another appointment for you or the practitioner.");
-        var appointment = new Appointment { ClientId = clientId, ClientEmail = email, ServiceId = service.Id, PractitionerId = practitioner.Id, StartUtc = start, EndUtc = end };
-        db.Appointments.Add(appointment);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return (appointment, null);
+        // The retrying execution strategy (for Azure SQL) needs the transaction wrapped so a
+        // dropped connection replays the whole check-and-insert, not just part of it.
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            foreach (var entry in db.ChangeTracker.Entries<Appointment>().Where(x => x.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var end = start.AddMinutes(service.DurationMinutes);
+            var conflict = await db.Appointments.AnyAsync(x => x.Status == AppointmentStatus.Booked &&
+                (x.PractitionerId == practitioner.Id || x.ClientId == clientId) && start < x.EndUtc && end > x.StartUtc, cancellationToken);
+            if (conflict) return ((Appointment?)null, (string?)"That time overlaps another appointment for you or the practitioner.");
+            var appointment = new Appointment { ClientId = clientId, ClientEmail = email, ServiceId = service.Id, PractitionerId = practitioner.Id, StartUtc = start, EndUtc = end };
+            db.Appointments.Add(appointment);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return ((Appointment?)appointment, (string?)null);
+        });
     }
 
     public static TimeZoneInfo ClinicTimeZone
