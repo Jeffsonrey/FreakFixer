@@ -61,10 +61,12 @@ namespace FreakFixer.Api.Data.Migrations
                     b.HasIndex("ServiceId");
 
                     b.HasIndex("ClientId", "StartUtc")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[Status] = 0");
 
                     b.HasIndex("PractitionerId", "StartUtc")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[Status] = 0");
 
                     b.ToTable("Appointments");
                 });

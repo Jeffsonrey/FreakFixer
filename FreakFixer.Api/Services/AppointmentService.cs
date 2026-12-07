@@ -1,6 +1,8 @@
 using FreakFixer.Api.Data;
 using FreakFixer.Api.Models;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using System.Data;
 
 namespace FreakFixer.Api.Services;
@@ -22,7 +24,21 @@ public sealed class AppointmentService(ClinicDbContext db)
         // The retrying execution strategy (for Azure SQL) needs the transaction wrapped so a
         // dropped connection replays the whole check-and-insert, not just part of it.
         var strategy = db.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        try
+        {
+            return await BookInTransactionAsync(strategy, clientId, email, service, practitioner, start, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            // Two requests for the same slot at the same instant: the unique index let only one through.
+            foreach (var entry in db.ChangeTracker.Entries<Appointment>().Where(x => x.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
+            return (null, "That time was just booked by someone else. Choose another time.");
+        }
+    }
+
+    private Task<(Appointment? Appointment, string? Error)> BookInTransactionAsync(IExecutionStrategy strategy, string clientId, string email,
+        ClinicService service, Practitioner practitioner, DateTime start, CancellationToken cancellationToken) =>
+        strategy.ExecuteAsync(async () =>
         {
             foreach (var entry in db.ChangeTracker.Entries<Appointment>().Where(x => x.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
@@ -36,7 +52,6 @@ public sealed class AppointmentService(ClinicDbContext db)
             await transaction.CommitAsync(cancellationToken);
             return ((Appointment?)appointment, (string?)null);
         });
-    }
 
     public static TimeZoneInfo ClinicTimeZone
     {

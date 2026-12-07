@@ -19,8 +19,10 @@ public sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options) :
         modelBuilder.Entity<Practitioner>().Property(x => x.UserId).HasMaxLength(450);
         modelBuilder.Entity<Practitioner>().Property(x => x.AccountEmail).HasMaxLength(256);
         modelBuilder.Entity<Practitioner>().HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
-        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.PractitionerId, x.StartUtc }).IsUnique();
-        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.ClientId, x.StartUtc }).IsUnique();
+        // Only booked appointments hold a slot: a cancelled one must not stop the time being booked again.
+        // [Status] = 0 is AppointmentStatus.Booked.
+        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.PractitionerId, x.StartUtc }).IsUnique().HasFilter("[Status] = 0");
+        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.ClientId, x.StartUtc }).IsUnique().HasFilter("[Status] = 0");
         modelBuilder.Entity<Appointment>().HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Appointment>().HasOne(x => x.Practitioner).WithMany().HasForeignKey(x => x.PractitionerId).OnDelete(DeleteBehavior.Restrict);
         base.OnModelCreating(modelBuilder);

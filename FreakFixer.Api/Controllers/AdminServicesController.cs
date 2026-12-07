@@ -18,7 +18,7 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(ServiceWriteRequest request, CancellationToken ct)
     {
-        var error = Validate(request);
+        var error = await Validate(request);
         if (error is not null) return BadRequest(new { message = error });
         var service = new ClinicService { Name = request.Name.Trim(), Description = request.Description, DurationMinutes = request.DurationMinutes, Price = request.Price, CategoryId = request.CategoryId, IsActive = request.IsActive };
         db.Services.Add(service);
@@ -31,7 +31,7 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     {
         var service = await db.Services.FindAsync([id], ct);
         if (service is null) return NotFound();
-        var error = Validate(request);
+        var error = await Validate(request);
         if (error is not null) return BadRequest(new { message = error });
         service.Name = request.Name.Trim(); service.Description = request.Description; service.DurationMinutes = request.DurationMinutes;
         service.Price = request.Price; service.CategoryId = request.CategoryId; service.IsActive = request.IsActive;
