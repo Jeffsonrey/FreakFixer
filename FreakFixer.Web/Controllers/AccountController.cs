@@ -45,6 +45,12 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
         return RedirectToAction("Index", "Home");
     }
 
+    // Opening /Account/Logout by its address (reload, back button, a bookmark) shows a
+    // confirmation page instead of a 405; signing out itself still needs the POST below.
+    [HttpGet, AllowAnonymous, ActionName(nameof(Logout))]
+    public IActionResult ConfirmLogout() =>
+        User.Identity?.IsAuthenticated == true ? View("Logout") : RedirectToAction("Index", "Home");
+
     [HttpPost, Authorize, ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
     {

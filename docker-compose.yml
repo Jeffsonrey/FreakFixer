@@ -43,6 +43,10 @@ services:
       Authentication__Facebook__AppSecret: "${FACEBOOK_APP_SECRET:-}"
       # Trust X-Forwarded-Proto/For from the reverse proxy so OAuth callbacks use https://.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    volumes:
+      # Keys that sign login cookies and form tokens. Kept on a volume so a rebuild
+      # or redeploy doesn't sign everyone out or break pages that are already open.
+      - dpkeys:/root/.aspnet/DataProtection-Keys
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:
@@ -51,3 +55,4 @@ services:
 
 volumes:
   sqldata:
+  dpkeys:

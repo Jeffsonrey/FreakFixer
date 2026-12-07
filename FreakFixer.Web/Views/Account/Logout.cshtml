@@ -1,0 +1,6 @@
+@{ ViewData["Title"] = "Sign out"; }
+<div class="auth-card"><p class="eyebrow">YOUR CLINIC, YOUR SCHEDULE</p><h1>Sign out?</h1>
+    <p>You're signed in as @User.Identity?.Name.</p>
+    <form asp-action="Logout" method="post"><button class="btn btn-dark w-100">Sign out</button></form>
+    <p class="mt-3"><a asp-controller="Home" asp-action="Index">Stay signed in and return to the clinic</a></p>
+</div>
