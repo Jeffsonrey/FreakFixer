@@ -56,6 +56,33 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
         return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
     }
 
+    public async Task<List<PractitionerAccountCard>> GetAdminPractitioners(CancellationToken ct = default) =>
+        await Get<List<PractitionerAccountCard>>("api/admin/practitioners", ct);
+
+    public async Task<(bool Success, string? Error)> LinkPractitioner(int id, string userId, string email, CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Put, $"api/admin/practitioners/{id}/account");
+        request.Content = JsonContent.Create(new { userId, email });
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    public async Task<(bool Success, string? Error)> UnlinkPractitioner(int id, CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Delete, $"api/admin/practitioners/{id}/account");
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    // The signed-in doctor's own schedule; Error is set when their account isn't linked to a practitioner.
+    public async Task<(DoctorSchedule? Schedule, string? Error)> GetSchedule(CancellationToken ct = default)
+    {
+        using var request = await Request(HttpMethod.Get, "api/schedule");
+        using var response = await http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) return (null, await ReadError(response, ct));
+        return (await response.Content.ReadFromJsonAsync<DoctorSchedule>(ct), null);
+    }
+
     private async Task<T> Get<T>(string path, CancellationToken ct)
     {
         using var request = await Request(HttpMethod.Get, path);

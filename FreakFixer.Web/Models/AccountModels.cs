@@ -21,6 +21,9 @@ public sealed class LoginViewModel
 public sealed record ServiceCard(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive);
 public sealed record PractitionerOption(int Id, string Name, string Specialty);
 public sealed record AppointmentCard(int Id, string Service, string Practitioner, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail);
+public sealed record PractitionerAccountCard(int Id, string Name, string Specialty, bool IsActive, string? AccountEmail);
+public sealed record ScheduleItem(int Id, string Service, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail);
+public sealed record DoctorSchedule(string Practitioner, string Specialty, List<ScheduleItem> Appointments);
 public sealed class BookingViewModel
 {
     public int ServiceId { get; set; }

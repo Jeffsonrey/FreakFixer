@@ -26,6 +26,9 @@ public sealed class Practitioner
     public required string Name { get; set; }
     public required string Specialty { get; set; }
     public bool IsActive { get; set; } = true;
+    // The website user account this practitioner signs in with (Doctor role), if any.
+    public string? UserId { get; set; }
+    public string? AccountEmail { get; set; }
 }
 
 public enum AppointmentStatus { Booked, Cancelled, Completed }

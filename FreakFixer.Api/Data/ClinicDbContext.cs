@@ -16,6 +16,9 @@ public sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options) :
         modelBuilder.Entity<ClinicService>().HasIndex(x => x.Name).IsUnique();
         modelBuilder.Entity<ClinicService>().Property(x => x.Price).HasPrecision(10, 2);
         modelBuilder.Entity<ClinicService>().HasOne(x => x.Category).WithMany(x => x.Services).HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Practitioner>().Property(x => x.UserId).HasMaxLength(450);
+        modelBuilder.Entity<Practitioner>().Property(x => x.AccountEmail).HasMaxLength(256);
+        modelBuilder.Entity<Practitioner>().HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
         modelBuilder.Entity<Appointment>().HasIndex(x => new { x.PractitionerId, x.StartUtc }).IsUnique();
         modelBuilder.Entity<Appointment>().HasIndex(x => new { x.ClientId, x.StartUtc }).IsUnique();
         modelBuilder.Entity<Appointment>().HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);

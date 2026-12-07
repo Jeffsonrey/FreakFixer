@@ -1,0 +1,27 @@
+@model List<FreakFixer.Web.Models.PractitionerAccountCard>
+@{ ViewData["Title"] = "Practitioners"; }
+<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>Practitioners</h1>
+    <p>Link a practitioner to the account they sign in with. Linked accounts get the Doctor role and a My schedule page. The practitioner creates the account first with "Join us".</p></div>
+@if (TempData["Message"] is not null) { <div class="alert alert-success">@TempData["Message"]</div> }@if (TempData["Error"] is not null) { <div class="alert alert-danger">@TempData["Error"]</div> }
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Practitioner</th><th>Specialty</th><th>Sign-in account</th><th></th></tr></thead><tbody>
+@foreach (var p in Model)
+{
+    <tr>
+        <td>@p.Name @if (!p.IsActive) { <span class="badge text-bg-secondary">Inactive</span> }</td>
+        <td>@p.Specialty</td>
+        <td>@(p.AccountEmail ?? "Not linked")</td>
+        <td>
+            @if (p.AccountEmail is null)
+            {
+                <form asp-action="Link" method="post" class="d-flex gap-2"><input type="hidden" name="id" value="@p.Id" />
+                    <input name="email" type="email" class="form-control form-control-sm" placeholder="Account email" required aria-label="Account email for @p.Name" />
+                    <button class="btn btn-dark btn-sm">Link</button></form>
+            }
+            else
+            {
+                <form asp-action="Unlink" method="post"><input type="hidden" name="id" value="@p.Id" /><button class="btn btn-outline-danger btn-sm">Unlink</button></form>
+            }
+        </td>
+    </tr>
+}
+</tbody></table></div>

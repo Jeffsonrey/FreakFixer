@@ -73,7 +73,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup")) await DatabaseMigrationLock.ApplyMigrationsAsync(db.Database);
     var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-    foreach (var role in new[] { "Member", "Admin" })
+    foreach (var role in new[] { "Member", "Admin", "Doctor" })
         if (!await roles.RoleExistsAsync(role)) await roles.CreateAsync(new IdentityRole(role));
     var adminEmail = app.Configuration["BootstrapAdmin:Email"];
     var adminPassword = app.Configuration["BootstrapAdmin:Password"];
