@@ -15,4 +15,8 @@ document.addEventListener("click", event => {
     button.textContent = show ? "Hide" : "Show";
     button.setAttribute("aria-label", show ? "Hide password" : "Show password");
     button.setAttribute("aria-pressed", String(show));
+    // Return focus to the field so typing continues and Enter submits the form
+    // (otherwise Enter would press this button again instead of signing in).
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
 });
