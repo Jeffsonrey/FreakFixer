@@ -10,6 +10,8 @@ public sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options) :
     public DbSet<Practitioner> Practitioners => Set<Practitioner>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
+    private const string SlotHoldingFilter = "[Status] IN (0, 3)";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ServiceCategory>().HasIndex(x => x.Name).IsUnique();
@@ -19,10 +21,11 @@ public sealed class ClinicDbContext(DbContextOptions<ClinicDbContext> options) :
         modelBuilder.Entity<Practitioner>().Property(x => x.UserId).HasMaxLength(450);
         modelBuilder.Entity<Practitioner>().Property(x => x.AccountEmail).HasMaxLength(256);
         modelBuilder.Entity<Practitioner>().HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
-        // Only booked appointments hold a slot: a cancelled one must not stop the time being booked again.
-        // [Status] = 0 is AppointmentStatus.Booked.
-        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.PractitionerId, x.StartUtc }).IsUnique().HasFilter("[Status] = 0");
-        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.ClientId, x.StartUtc }).IsUnique().HasFilter("[Status] = 0");
+        // Last line of defence against double-booking: the database itself refuses a second appointment
+        // that holds the same start time. Only pending (3) and booked (0) appointments hold a slot, so a
+        // cancelled or rejected one doesn't stop the time being booked again.
+        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.PractitionerId, x.StartUtc }).IsUnique().HasFilter(SlotHoldingFilter);
+        modelBuilder.Entity<Appointment>().HasIndex(x => new { x.ClientId, x.StartUtc }).IsUnique().HasFilter(SlotHoldingFilter);
         modelBuilder.Entity<Appointment>().HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Appointment>().HasOne(x => x.Practitioner).WithMany().HasForeignKey(x => x.PractitionerId).OnDelete(DeleteBehavior.Restrict);
         base.OnModelCreating(modelBuilder);

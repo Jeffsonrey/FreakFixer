@@ -1,5 +1,6 @@
 using FreakFixer.Api.Data;
 using FreakFixer.Api.Services;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -13,7 +14,13 @@ if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<ClinicDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("ClinicDatabase"), sql => sql.EnableRetryOnFailure()));
-builder.Services.AddScoped<AppointmentService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IAppointmentService, AppointmentService>();
+builder.Services.AddScoped<ICatalogService, CatalogService>();
+// Application Insights: requests, SQL calls, exceptions and the booking log messages go to Azure
+// when a connection string is configured (on Azure). Locally nothing is sent.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.TokenValidationParameters = new TokenValidationParameters
@@ -33,19 +40,15 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-// Demo/catalog seed data is idempotent and migrations are kept explicit for deployment.
+// Schema, then the demo catalog. SQL Server uses the migrations; the tests' SQLite database is created directly.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
-    if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
-        await DatabaseMigrationLock.ApplyMigrationsAsync(db.Database);
-    if (!await db.Categories.AnyAsync())
-    {
-        var categories = CatalogSeed.Create();
-        db.Categories.AddRange(categories.Categories);
-        db.Services.AddRange(categories.Services);
-        db.Practitioners.AddRange(categories.Practitioners);
-        await db.SaveChangesAsync();
-    }
+    if (!db.Database.IsSqlServer()) await db.Database.EnsureCreatedAsync();
+    else if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup")) await DatabaseMigrationLock.ApplyMigrationsAsync(db.Database);
+    await CatalogSeed.EnsureSeededAsync(db);
 }
 app.Run();
+
+// Lets the integration tests start the API in memory (WebApplicationFactory<Program>).
+public partial class Program;

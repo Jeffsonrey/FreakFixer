@@ -52,6 +52,8 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     private async Task<string?> Validate(ServiceWriteRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return "A service name is required.";
+        if (r.Name.Trim().Length > 100) return "The service name can be at most 100 characters.";
+        if (r.Description?.Length > 500) return "The description can be at most 500 characters.";
         if (r.DurationMinutes is < 15 or > 480) return "Duration must be between 15 and 480 minutes.";
         if (r.Price < 0) return "Price must be zero or greater.";
         if (!await db.Categories.AnyAsync(x => x.Id == r.CategoryId, HttpContext.RequestAborted)) return "Choose a valid category.";

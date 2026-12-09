@@ -1,6 +1,27 @@
-@FreakFixer.Api_HostAddress = http://localhost:5036
+@host = http://localhost:5036
+# Paste a token here to call protected endpoints (the website signs one for every request it makes).
+@token = paste-a-jwt-here
 
-GET {{FreakFixer.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Public: browse, search and filter the catalog
+GET {{host}}/api/catalog/services?search=lift&categoryId=3&maxPrice=9000
 
-###
+### Public: categories and practitioners
+GET {{host}}/api/catalog/categories
+
+### Protected without a token: expect 401 Unauthorized
+GET {{host}}/api/appointments/mine
+
+### Admin-only with a member token: expect 403 Forbidden
+GET {{host}}/api/appointments/admin/all
+Authorization: Bearer {{token}}
+
+### Book (member): starts as Pending
+POST {{host}}/api/appointments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "serviceId": 1, "practitionerId": 1, "startUtc": "2026-12-14T15:00:00Z" }
+
+### Approve / reject a pending request (admin)
+POST {{host}}/api/appointments/1/approve
+Authorization: Bearer {{token}}

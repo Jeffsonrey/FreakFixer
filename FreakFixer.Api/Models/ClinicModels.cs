@@ -31,7 +31,9 @@ public sealed class Practitioner
     public string? AccountEmail { get; set; }
 }
 
-public enum AppointmentStatus { Booked, Cancelled, Completed }
+// The numbers are stored in the database, so new statuses go at the end.
+// Pending = requested by a member, waiting for an admin; Booked = approved.
+public enum AppointmentStatus { Booked, Cancelled, Completed, Pending, Rejected }
 
 public sealed class Appointment
 {
@@ -44,6 +46,13 @@ public sealed class Appointment
     public ClinicService? Service { get; set; }
     public DateTime StartUtc { get; set; }
     public DateTime EndUtc { get; set; }
-    public AppointmentStatus Status { get; set; } = AppointmentStatus.Booked;
+    public AppointmentStatus Status { get; set; } = AppointmentStatus.Pending;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+}
+
+public static class AppointmentQueries
+{
+    // Pending and booked appointments both hold their time slot; cancelled and rejected ones free it.
+    public static IQueryable<Appointment> HoldingSlot(this IQueryable<Appointment> query) =>
+        query.Where(x => x.Status == AppointmentStatus.Booked || x.Status == AppointmentStatus.Pending);
 }
