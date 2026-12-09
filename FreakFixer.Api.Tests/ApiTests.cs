@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
@@ -95,6 +96,18 @@ public sealed class ApiTests : IClassFixture<ApiFactory>
         var response = await Client().GetAsync("/api/catalog/services?maxPrice=-5");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Maximum price must be zero or greater.", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Searching_by_a_past_date_returns_400_and_a_future_date_returns_free_times()
+    {
+        var past = await Client().GetAsync("/api/catalog/services?date=2029-12-31");
+        Assert.Equal(HttpStatusCode.BadRequest, past.StatusCode);
+        Assert.Contains("Choose today or a later date.", await past.Content.ReadAsStringAsync());
+
+        var monday = await Client().GetFromJsonAsync<List<JsonElement>>($"/api/catalog/services?date={Monday:yyyy-MM-dd}");
+        Assert.NotEmpty(monday!);
+        Assert.All(monday!, x => Assert.True(x.GetProperty("freeTimes").GetInt32() > 0));
     }
 
     [Fact]

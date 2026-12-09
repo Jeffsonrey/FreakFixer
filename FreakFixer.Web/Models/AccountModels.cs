@@ -18,7 +18,7 @@ public sealed class LoginViewModel
     public string? ReturnUrl { get; set; }
 }
 
-public sealed record ServiceCard(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive);
+public sealed record ServiceCard(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive, int? FreeTimes = null);
 public sealed record PractitionerOption(int Id, string Name, string Specialty);
 public sealed record AppointmentCard(int Id, string Service, string Practitioner, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail, int PractitionerId = 0);
 
@@ -28,11 +28,14 @@ public sealed class CatalogViewModel
     public int? CategoryId { get; set; }
     [Range(0, 1000000, ErrorMessage = "Enter a maximum price of 0 or more.")] public decimal? MaxPrice { get; set; }
     [Range(1, 480, ErrorMessage = "Choose a valid length.")] public int? MaxDuration { get; set; }
+    // Only services with a free time on this day; checked against today in HomeController (and again by the API).
+    [DataType(DataType.Date), Display(Name = "Available on")] public DateOnly? Date { get; set; }
+    public DateOnly Today { get; set; }
     public List<ServiceCard> Services { get; set; } = [];
     public static readonly (int Value, string Label)[] PriceChoices = [(100, "Up to $100"), (300, "Up to $300"), (600, "Up to $600"), (6000, "Up to $6,000"), (9000, "Up to $9,000"), (12000, "Up to $12,000")];
     public static readonly (int Value, string Label)[] DurationChoices = [(30, "30 min or less"), (60, "1 hour or less"), (120, "2 hours or less"), (180, "3 hours or less")];
     public List<ClinicApiClient.CategoryOption> Categories { get; set; } = [];
-    public bool IsFiltered => !string.IsNullOrWhiteSpace(Search) || CategoryId.HasValue || MaxPrice.HasValue || MaxDuration.HasValue;
+    public bool IsFiltered => !string.IsNullOrWhiteSpace(Search) || CategoryId.HasValue || MaxPrice.HasValue || MaxDuration.HasValue || Date.HasValue;
 }
 
 // One clinic week (Monday to Friday, Montréal time) for the admin calendar.

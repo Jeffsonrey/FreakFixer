@@ -70,3 +70,5 @@ h1,h2,h3,.navbar-brand { font-family:'Manrope',sans-serif; letter-spacing:-.035e
 .cal-event:hover, .cal-event:focus-within, .cal-event:focus { height: max-content; align-self: start; z-index: 5; box-shadow: 0 .4rem 1rem rgba(0,0,0,.15); overflow: visible; }
 .btn-xs { padding: .05rem .4rem; font-size: .72rem; }
 .catalog-filter { background: #fff; border: 1px solid #e6e9e7; border-radius: .75rem; padding: .75rem; }
+
+.free-times { color:#47634d;font-weight:600;font-size:.9rem;margin:0 0 .6rem; }

@@ -104,16 +104,26 @@ public sealed class AppointmentService(ClinicDbContext db, TimeProvider clock, I
         var existing = await db.Appointments.AsNoTracking().HoldingSlot()
             .Where(x => (x.PractitionerId == practitionerId || x.ClientId == clientId) && x.StartUtc < utcEnd && x.EndUtc > utcStart)
             .Select(x => new { x.StartUtc, x.EndUtc }).ToListAsync(cancellationToken);
-        var now = clock.GetUtcNow().UtcDateTime;
+        return FreeSlots(date, service.DurationMinutes, existing.Select(x => (x.StartUtc, x.EndUtc)).ToList(), clock.GetUtcNow().UtcDateTime);
+    }
+
+    // The start times (every 30 minutes, 9:00 to 17:00 Montréal time, weekdays, in the future) at
+    // which an appointment of this length doesn't overlap any of the busy periods given.
+    public static List<DateTime> FreeSlots(DateOnly date, int durationMinutes, IReadOnlyCollection<(DateTime StartUtc, DateTime EndUtc)> busy, DateTime nowUtc)
+    {
         var slots = new List<DateTime>();
-        for (var time = Opens; time + TimeSpan.FromMinutes(service.DurationMinutes) <= Closes; time += TimeSpan.FromMinutes(30))
+        if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return slots;
+        for (var time = Opens; time + TimeSpan.FromMinutes(durationMinutes) <= Closes; time += TimeSpan.FromMinutes(30))
         {
             var start = TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.FromTimeSpan(time)), ClinicTimeZone);
-            var end = start.AddMinutes(service.DurationMinutes);
-            if (start > now && existing.All(x => start >= x.EndUtc || end <= x.StartUtc)) slots.Add(start);
+            var end = start.AddMinutes(durationMinutes);
+            if (start > nowUtc && busy.All(x => start >= x.EndUtc || end <= x.StartUtc)) slots.Add(start);
         }
         return slots;
     }
+
+    // Today's date at the clinic (Montréal time).
+    public static DateOnly ClinicToday(TimeProvider clock) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(clock.GetUtcNow().UtcDateTime, ClinicTimeZone));
 
     // Members can cancel their own pending or booked appointments; admins can cancel anyone's.
     public async Task<ChangeResult> CancelAsync(int id, string? userId, bool isAdmin, CancellationToken cancellationToken)

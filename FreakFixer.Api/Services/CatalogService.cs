@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FreakFixer.Api.Services;
 
-public sealed record ServiceSearch(string? Search, int? CategoryId, decimal? MaxPrice, int? MaxDuration);
-public sealed record ServiceResponse(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive);
+// Date: only services that can still be booked on that day (Montréal time) with at least one practitioner.
+public sealed record ServiceSearch(string? Search, int? CategoryId, decimal? MaxPrice, int? MaxDuration, DateOnly? Date = null);
+// FreeTimes: when searching by date, how many start times are still free that day.
+public sealed record ServiceResponse(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive, int? FreeTimes = null);
 public sealed record CategoryResponse(int Id, string Name, string? Description);
 public sealed record PractitionerResponse(int Id, string Name, string Specialty);
 
@@ -17,9 +19,40 @@ public interface ICatalogService
 }
 
 // The public catalog: only active services and practitioners, searched and filtered in the database.
-public sealed class CatalogService(ClinicDbContext db) : ICatalogService
+public sealed class CatalogService(ClinicDbContext db, TimeProvider clock) : ICatalogService
 {
     public async Task<List<ServiceResponse>> SearchServicesAsync(ServiceSearch filter, CancellationToken cancellationToken)
+    {
+        var services = await MatchingServicesAsync(filter, cancellationToken);
+        return filter.Date is { } date ? await AvailableOnAsync(services, date, cancellationToken) : services;
+    }
+
+    // Keeps the services that have at least one free start time on that date with any active
+    // practitioner (every practitioner offers every service), and says how many times are free.
+    private async Task<List<ServiceResponse>> AvailableOnAsync(List<ServiceResponse> services, DateOnly date, CancellationToken cancellationToken)
+    {
+        if (services.Count == 0 || date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return [];
+        var dayStart = TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), AppointmentService.ClinicTimeZone);
+        var dayEnd = TimeZoneInfo.ConvertTimeToUtc(date.AddDays(1).ToDateTime(TimeOnly.MinValue), AppointmentService.ClinicTimeZone);
+        var practitioners = await db.Practitioners.AsNoTracking().Where(x => x.IsActive).Select(x => x.Id).ToListAsync(cancellationToken);
+        var busy = (await db.Appointments.AsNoTracking().HoldingSlot()
+                .Where(x => x.StartUtc < dayEnd && x.EndUtc > dayStart)
+                .Select(x => new { x.PractitionerId, x.StartUtc, x.EndUtc }).ToListAsync(cancellationToken))
+            .ToLookup(x => x.PractitionerId, x => (x.StartUtc, x.EndUtc));
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        var result = new List<ServiceResponse>();
+        foreach (var service in services)
+        {
+            var freeTimes = practitioners
+                .SelectMany(p => AppointmentService.FreeSlots(date, service.DurationMinutes, busy[p].ToList(), now))
+                .Distinct().Count();
+            if (freeTimes > 0) result.Add(service with { FreeTimes = freeTimes });
+        }
+        return result;
+    }
+
+    private async Task<List<ServiceResponse>> MatchingServicesAsync(ServiceSearch filter, CancellationToken cancellationToken)
     {
         var query = db.Services.AsNoTracking().Where(x => x.IsActive);
         if (filter.CategoryId is { } categoryId) query = query.Where(x => x.CategoryId == categoryId);

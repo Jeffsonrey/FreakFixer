@@ -9,10 +9,12 @@ namespace FreakFixer.Web.Controllers;
 public sealed class AppointmentsController(ClinicApiClient api) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Book(int? serviceId, CancellationToken ct)
+    public async Task<IActionResult> Book(int? serviceId, DateOnly? date, CancellationToken ct)
     {
         var model = await NewBookingModel(ct);
         if (serviceId.HasValue) model.ServiceId = serviceId.Value;
+        // Coming from the catalog's "Available on" filter: start on that day.
+        if (date.HasValue && date.Value >= DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ClinicClock.TimeZone))) model.Date = date.Value;
         if (model.Practitioners.Count > 0) model.PractitionerId = model.Practitioners[0].Id;
         return View(model);
     }
