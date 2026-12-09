@@ -20,3 +20,26 @@ document.addEventListener("click", event => {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
 });
+
+// Catalog filters: results update as you type or pick a filter, without reloading the page.
+// The page itself is fetched (same server-side search), so this works the same as pressing Search.
+const liveFilter = document.querySelector("[data-live-filter]");
+if (liveFilter) {
+    let timer, latest = 0;
+    const refresh = async () => {
+        const params = new URLSearchParams();
+        for (const [key, value] of new FormData(liveFilter)) if (String(value).trim() !== "") params.append(key, value);
+        const url = liveFilter.getAttribute("action").split("#")[0] + (params.size ? "?" + params : "");
+        const request = ++latest;
+        const response = await fetch(url, { headers: { "X-Requested-With": "fetch" } });
+        if (request !== latest || !response.ok) return;   // a newer search already started
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        document.getElementById("catalog-results").replaceWith(page.getElementById("catalog-results"));
+        history.replaceState(null, "", url + "#services");
+    };
+    liveFilter.addEventListener("input", event => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, event.target.tagName === "SELECT" ? 0 : 300);
+    });
+    liveFilter.addEventListener("submit", event => { event.preventDefault(); clearTimeout(timer); refresh(); });
+}

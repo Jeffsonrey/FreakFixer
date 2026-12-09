@@ -60,4 +60,44 @@ public sealed class CatalogTests : IDisposable
         Assert.Empty(await Search("%"));
         Assert.Empty(await Search("_"));
     }
+
+    [Theory]
+    [InlineData("eye lift", "Eyelid lift")]
+    [InlineData("face lift", "Facelift")]
+    [InlineData("lifts", "Facelift")]
+    [InlineData("  Botox  ", "Botox treatment")]
+    public async Task Search_matches_each_word_and_plurals(string text, string expected)
+    {
+        Assert.Contains(await Search(text), s => s.Name == expected);
+    }
+
+    [Fact]
+    public async Task Every_word_must_match_when_possible()
+    {
+        Assert.Equal(["Eyelid lift"], (await Search("eye lift")).Select(x => x.Name));
+    }
+
+    [Fact]
+    public async Task Words_that_never_match_together_show_services_matching_any_of_them()
+    {
+        var names = (await Search("botox filler")).Select(x => x.Name).ToList();
+        Assert.Contains("Botox treatment", names);
+        Assert.Contains("Dermal fillers", names);
+        Assert.Contains("Lip filler", names);
+    }
+
+    [Fact]
+    public async Task The_length_filter_keeps_short_services_only()
+    {
+        var results = await Search(maxDuration: 30);
+        Assert.NotEmpty(results);
+        Assert.All(results, s => Assert.True(s.DurationMinutes <= 30));
+    }
+
+    [Fact]
+    public async Task The_price_filter_includes_services_at_exactly_the_maximum()
+    {
+        var names = (await Search(maxPrice: 100)).Select(x => x.Name).Order().ToList();
+        Assert.Equal(["Follow-up consultation", "Initial consultation", "Skin assessment", "Virtual consultation"], names);
+    }
 }

@@ -8,15 +8,19 @@
     else { <a class="btn btn-light btn-lg" asp-controller="Account" asp-action="Register">Create an account</a> }
 </section>
 <div class="d-flex align-items-end justify-content-between mb-3" id="services"><div><p class="eyebrow">OUR SERVICES</p><h2>Care that fits your goals</h2></div></div>
-<form method="get" action="@Url.Action("Index")#services" class="row g-2 align-items-end mb-4 catalog-filter" role="search">
-    <div class="col-md-5"><label class="form-label" for="Search">Search</label><input asp-for="Search" class="form-control" placeholder="e.g. lift, botox, skin" /></div>
-    <div class="col-md-3"><label class="form-label" for="CategoryId">Category</label>
+<form method="get" action="@Url.Action("Index")#services" class="row g-2 align-items-end mb-4 catalog-filter" role="search" data-live-filter>
+    <div class="col-lg-4 col-md-12"><label class="form-label" for="Search">Search</label><input asp-for="Search" type="search" class="form-control" placeholder="e.g. eye lift, botox, skin" autocomplete="off" /></div>
+    <div class="col-lg-3 col-md-4"><label class="form-label" for="CategoryId">Category</label>
         <select asp-for="CategoryId" class="form-select"><option value="">All categories</option>@foreach (var c in Model.Categories) { <option value="@c.Id" selected="@(c.Id == Model.CategoryId)">@c.Name</option> }</select></div>
-    <div class="col-md-2"><label class="form-label" for="MaxPrice">Max price ($)</label><input asp-for="MaxPrice" type="number" min="0" step="50" class="form-control" /></div>
-    <div class="col-md-2 d-flex gap-2"><button class="btn btn-dark flex-grow-1">Search</button>@if (Model.IsFiltered) { <a class="btn btn-outline-secondary" href="@Url.Action("Index")#services">Clear</a> }</div>
+    <div class="col-lg-2 col-md-4"><label class="form-label" for="MaxPrice">Price</label>
+        <select asp-for="MaxPrice" class="form-select"><option value="">Any price</option>@foreach (var (value, label) in FreakFixer.Web.Models.CatalogViewModel.PriceChoices) { <option value="@value" selected="@(Model.MaxPrice == value)">@label</option> }</select></div>
+    <div class="col-lg-2 col-md-4"><label class="form-label" for="MaxDuration">Length</label>
+        <select asp-for="MaxDuration" class="form-select"><option value="">Any length</option>@foreach (var (value, label) in FreakFixer.Web.Models.CatalogViewModel.DurationChoices) { <option value="@value" selected="@(Model.MaxDuration == value)">@label</option> }</select></div>
+    <div class="col-lg-1 col-md-12 d-flex gap-2"><button class="btn btn-dark flex-grow-1" data-search-button>Search</button></div>
     <div class="col-12"><span asp-validation-for="Search" class="text-danger small"></span> <span asp-validation-for="MaxPrice" class="text-danger small"></span></div>
 </form>
-@if (Model.IsFiltered) { <p class="text-muted">@Model.Services.Count @(Model.Services.Count == 1 ? "service matches" : "services match") your search.</p> }
+<div id="catalog-results" aria-live="polite">
+<p class="text-muted d-flex gap-3 align-items-center">@if (Model.IsFiltered) { <span>@Model.Services.Count @(Model.Services.Count == 1 ? "service matches" : "services match").</span><a href="@Url.Action("Index")#services">Clear filters</a> } else { <span>@Model.Services.Count services</span> }</p>
 @if (Model.Services.Count == 0) { <div class="empty-state">No services match. Try another word or clear the filters.</div> }
 <div class="row g-3">
 @foreach (var service in Model.Services)
@@ -28,4 +32,5 @@
         else { <a asp-controller="Account" asp-action="Login">Sign in to book →</a> }
     </article></div>
 }
+</div>
 </div>

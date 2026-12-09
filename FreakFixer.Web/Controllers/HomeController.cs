@@ -11,7 +11,7 @@ public sealed class HomeController(ClinicApiClient api) : Controller
     public async Task<IActionResult> Index([FromQuery] CatalogViewModel model, CancellationToken ct)
     {
         model.Categories = await api.GetCategories(ct);
-        model.Services = ModelState.IsValid ? await api.SearchServices(model.Search, model.CategoryId, model.MaxPrice, ct) : await api.GetServices(ct);
+        model.Services = ModelState.IsValid ? await api.SearchServices(model.Search, model.CategoryId, model.MaxPrice, model.MaxDuration, ct) : await api.GetServices(ct);
         return View(model);
     }
     public IActionResult Privacy() => View();

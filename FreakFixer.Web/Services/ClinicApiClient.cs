@@ -19,12 +19,13 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
     public async Task<List<ServiceCard>> GetServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/catalog/services", ct);
 
     // Search and filtering happen in the API (in the database query), not in the page.
-    public async Task<List<ServiceCard>> SearchServices(string? search, int? categoryId, decimal? maxPrice, CancellationToken ct = default)
+    public async Task<List<ServiceCard>> SearchServices(string? search, int? categoryId, decimal? maxPrice, int? maxDuration, CancellationToken ct = default)
     {
         var query = new List<string>();
         if (!string.IsNullOrWhiteSpace(search)) query.Add("search=" + Uri.EscapeDataString(search.Trim()));
         if (categoryId.HasValue) query.Add($"categoryId={categoryId}");
         if (maxPrice.HasValue) query.Add("maxPrice=" + maxPrice.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (maxDuration.HasValue) query.Add($"maxDuration={maxDuration}");
         return await Get<List<ServiceCard>>("api/catalog/services" + (query.Count > 0 ? "?" + string.Join('&', query) : ""), ct);
     }
     public async Task<List<PractitionerOption>> GetPractitioners(CancellationToken ct = default) => await Get<List<PractitionerOption>>("api/catalog/practitioners", ct);
