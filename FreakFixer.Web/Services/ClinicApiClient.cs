@@ -17,9 +17,21 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
     }
 
     public async Task<List<ServiceCard>> GetServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/catalog/services", ct);
+
+    // Search and filtering happen in the API (in the database query), not in the page.
+    public async Task<List<ServiceCard>> SearchServices(string? search, int? categoryId, decimal? maxPrice, CancellationToken ct = default)
+    {
+        var query = new List<string>();
+        if (!string.IsNullOrWhiteSpace(search)) query.Add("search=" + Uri.EscapeDataString(search.Trim()));
+        if (categoryId.HasValue) query.Add($"categoryId={categoryId}");
+        if (maxPrice.HasValue) query.Add("maxPrice=" + maxPrice.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return await Get<List<ServiceCard>>("api/catalog/services" + (query.Count > 0 ? "?" + string.Join('&', query) : ""), ct);
+    }
     public async Task<List<PractitionerOption>> GetPractitioners(CancellationToken ct = default) => await Get<List<PractitionerOption>>("api/catalog/practitioners", ct);
     public async Task<List<AppointmentCard>> GetMine(CancellationToken ct = default) => await Get<List<AppointmentCard>>("api/appointments/mine", ct);
     public async Task<List<AppointmentCard>> GetAll(CancellationToken ct = default) => await Get<List<AppointmentCard>>("api/appointments/admin/all", ct);
+    public async Task<List<AppointmentCard>> GetRange(DateTime fromUtc, DateTime toUtc, int? practitionerId, CancellationToken ct = default) =>
+        await Get<List<AppointmentCard>>($"api/appointments/admin/all?from={fromUtc:yyyy-MM-ddTHH:mm:ssZ}&to={toUtc:yyyy-MM-ddTHH:mm:ssZ}" + (practitionerId.HasValue ? $"&practitionerId={practitionerId}" : ""), ct);
     public async Task<List<CategoryOption>> GetCategories(CancellationToken ct = default) => await Get<List<CategoryOption>>("api/catalog/categories", ct);
     public async Task<List<ServiceCard>> GetAdminServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/admin/services", ct);
     public async Task<List<DateTime>> GetAvailability(int service, int practitioner, DateOnly date, CancellationToken ct = default) =>
@@ -37,6 +49,16 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
     public async Task<(bool Success, string? Error)> Cancel(int id, CancellationToken ct = default)
     {
         using var request = await Request(HttpMethod.Post, $"api/appointments/{id}/cancel");
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
+    }
+
+    public Task<(bool Success, string? Error)> Approve(int id, CancellationToken ct = default) => Post($"api/appointments/{id}/approve", ct);
+    public Task<(bool Success, string? Error)> Reject(int id, CancellationToken ct = default) => Post($"api/appointments/{id}/reject", ct);
+
+    private async Task<(bool Success, string? Error)> Post(string path, CancellationToken ct)
+    {
+        using var request = await Request(HttpMethod.Post, path);
         using var response = await http.SendAsync(request, ct);
         return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
     }

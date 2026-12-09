@@ -20,7 +20,26 @@ public sealed class LoginViewModel
 
 public sealed record ServiceCard(int Id, string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, string Category, bool IsActive);
 public sealed record PractitionerOption(int Id, string Name, string Specialty);
-public sealed record AppointmentCard(int Id, string Service, string Practitioner, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail);
+public sealed record AppointmentCard(int Id, string Service, string Practitioner, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail, int PractitionerId = 0);
+
+public sealed class CatalogViewModel
+{
+    [StringLength(100)] public string? Search { get; set; }
+    public int? CategoryId { get; set; }
+    [Range(0, 1000000, ErrorMessage = "Enter a maximum price of 0 or more.")] public decimal? MaxPrice { get; set; }
+    public List<ServiceCard> Services { get; set; } = [];
+    public List<ClinicApiClient.CategoryOption> Categories { get; set; } = [];
+    public bool IsFiltered => !string.IsNullOrWhiteSpace(Search) || CategoryId.HasValue || MaxPrice.HasValue;
+}
+
+// One clinic week (Monday to Friday, Montréal time) for the admin calendar.
+public sealed class CalendarViewModel
+{
+    public DateOnly WeekStart { get; set; }
+    public int? PractitionerId { get; set; }
+    public List<PractitionerOption> Practitioners { get; set; } = [];
+    public List<AppointmentCard> Appointments { get; set; } = [];
+}
 public sealed record PractitionerAccountCard(int Id, string Name, string Specialty, bool IsActive, string? AccountEmail);
 public sealed record ScheduleItem(int Id, string Service, DateTime StartUtc, DateTime EndUtc, string Status, string ClientEmail);
 public sealed record DoctorSchedule(string Practitioner, string Specialty, List<ScheduleItem> Appointments);

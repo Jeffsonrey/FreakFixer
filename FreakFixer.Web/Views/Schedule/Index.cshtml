@@ -4,7 +4,7 @@
     var tz = FreakFixer.Web.Services.ClinicClock.TimeZone;
     var now = DateTime.UtcNow;
     var error = ViewBag.Error as string;
-    var upcoming = Model?.Appointments.Where(x => x.Status == "Booked" && x.EndUtc >= now).ToList() ?? [];
+    var upcoming = Model?.Appointments.Where(x => (x.Status == "Booked" || x.Status == "Pending") && x.EndUtc >= now).ToList() ?? [];
     var past = Model?.Appointments.Except(upcoming).OrderByDescending(x => x.StartUtc).ToList() ?? [];
     string Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz).ToString("MMM d, yyyy · h:mm tt");
 }
@@ -17,15 +17,15 @@ else
     @if (upcoming.Count == 0) { <div class="empty-state">No upcoming appointments.</div> }
     else
     {
-        <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Time (Montréal)</th><th>Client</th><th>Service</th><th>Ends</th></tr></thead><tbody>
-        @foreach (var item in upcoming) { <tr><td>@Local(item.StartUtc)</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(item.EndUtc, DateTimeKind.Utc), tz).ToString("h:mm tt")</td></tr> }
+        <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Time (Montréal)</th><th>Client</th><th>Service</th><th>Ends</th><th>Status</th></tr></thead><tbody>
+        @foreach (var item in upcoming) { <tr><td>@Local(item.StartUtc)</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(item.EndUtc, DateTimeKind.Utc), tz).ToString("h:mm tt")</td><td>@FreakFixer.Web.Services.AppointmentStatusText.Label(item.Status)</td></tr> }
         </tbody></table></div>
     }
     @if (past.Count > 0)
     {
         <h2 class="h4 mt-4">Past and cancelled</h2>
         <div class="table-responsive"><table class="table align-middle text-muted"><thead><tr><th>Time (Montréal)</th><th>Client</th><th>Service</th><th>Status</th></tr></thead><tbody>
-        @foreach (var item in past) { <tr><td>@Local(item.StartUtc)</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@item.Status</td></tr> }
+        @foreach (var item in past) { <tr><td>@Local(item.StartUtc)</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@FreakFixer.Web.Services.AppointmentStatusText.Label(item.Status)</td></tr> }
         </tbody></table></div>
     }
 }

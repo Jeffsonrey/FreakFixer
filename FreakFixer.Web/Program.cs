@@ -9,6 +9,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.DataProtection;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("ClinicDatabase")
@@ -66,6 +67,9 @@ builder.Services.AddHttpClient<ClinicApiClient>(client =>
     client.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "https://localhost:7001/");
 });
 builder.Services.AddControllersWithViews();
+// Application Insights (only when a connection string is configured, i.e. on Azure).
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
 
 var app = builder.Build();
 if (!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/Home/Error"); app.UseHsts(); }
@@ -92,6 +96,20 @@ using (var scope = app.Services.CreateScope())
             if (!created.Succeeded) throw new InvalidOperationException(string.Join("; ", created.Errors.Select(x => x.Description)));
         }
         if (!await users.IsInRoleAsync(admin, "Admin")) await users.AddToRoleAsync(admin, "Admin");
+    }
+    // Demo accounts for the presentation, all with the password in DemoUsers:Password (from .env, never in code).
+    var demoPassword = app.Configuration["DemoUsers:Password"];
+    if (!string.IsNullOrWhiteSpace(demoPassword))
+    {
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        foreach (var (email, role) in DemoUsers.Accounts)
+        {
+            if (await users.FindByEmailAsync(email) is not null) continue;
+            var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
+            var created = await users.CreateAsync(user, demoPassword);
+            if (!created.Succeeded) throw new InvalidOperationException("Demo user: " + string.Join("; ", created.Errors.Select(x => x.Description)));
+            await users.AddToRoleAsync(user, role);
+        }
     }
 }
 

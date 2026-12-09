@@ -1,4 +1,4 @@
-@model List<FreakFixer.Web.Models.ServiceCard>
+@model FreakFixer.Web.Models.CatalogViewModel
 @{ ViewData["Title"] = "FreakFixer Clinic"; }
 <section class="hero rounded-4 p-5 mb-5">
     <p class="eyebrow">FREAKFIXER CLINIC · MONTRÉAL</p>
@@ -7,9 +7,19 @@
     @if (User.Identity?.IsAuthenticated == true) { <a class="btn btn-light btn-lg" asp-controller="Appointments" asp-action="Book">Book an appointment</a> }
     else { <a class="btn btn-light btn-lg" asp-controller="Account" asp-action="Register">Create an account</a> }
 </section>
-<div class="d-flex align-items-end justify-content-between mb-3"><div><p class="eyebrow">OUR SERVICES</p><h2>Care that fits your goals</h2></div></div>
+<div class="d-flex align-items-end justify-content-between mb-3" id="services"><div><p class="eyebrow">OUR SERVICES</p><h2>Care that fits your goals</h2></div></div>
+<form method="get" action="@Url.Action("Index")#services" class="row g-2 align-items-end mb-4 catalog-filter" role="search">
+    <div class="col-md-5"><label class="form-label" for="Search">Search</label><input asp-for="Search" class="form-control" placeholder="e.g. lift, botox, skin" /></div>
+    <div class="col-md-3"><label class="form-label" for="CategoryId">Category</label>
+        <select asp-for="CategoryId" class="form-select"><option value="">All categories</option>@foreach (var c in Model.Categories) { <option value="@c.Id" selected="@(c.Id == Model.CategoryId)">@c.Name</option> }</select></div>
+    <div class="col-md-2"><label class="form-label" for="MaxPrice">Max price ($)</label><input asp-for="MaxPrice" type="number" min="0" step="50" class="form-control" /></div>
+    <div class="col-md-2 d-flex gap-2"><button class="btn btn-dark flex-grow-1">Search</button>@if (Model.IsFiltered) { <a class="btn btn-outline-secondary" href="@Url.Action("Index")#services">Clear</a> }</div>
+    <div class="col-12"><span asp-validation-for="Search" class="text-danger small"></span> <span asp-validation-for="MaxPrice" class="text-danger small"></span></div>
+</form>
+@if (Model.IsFiltered) { <p class="text-muted">@Model.Services.Count @(Model.Services.Count == 1 ? "service matches" : "services match") your search.</p> }
+@if (Model.Services.Count == 0) { <div class="empty-state">No services match. Try another word or clear the filters.</div> }
 <div class="row g-3">
-@foreach (var service in Model)
+@foreach (var service in Model.Services)
 {
     <div class="col-md-6 col-xl-4"><article class="service-card h-100">
         <span class="tag">@service.Category</span><h3>@service.Name</h3><p>@service.Description</p>
