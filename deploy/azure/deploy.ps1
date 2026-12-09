@@ -83,7 +83,7 @@ foreach ($required in "JWT_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD") {
     if (-not $settings[$required]) { throw "Set $required in $envFilePath first." }
 }
 # az runs through cmd.exe on Windows, which mangles these characters in arguments.
-foreach ($key in "JWT_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET") {
+foreach ($key in "JWT_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD", "DEMO_USER_PASSWORD", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET") {
     if ($settings[$key] -match '[&|^%!<>"\s]') { throw "$key in $envFilePath contains a character (& | ^ % ! < > `" or a space) that can't be passed to az safely. Change the value and try again." }
 }
 
@@ -95,6 +95,8 @@ $registry = "freakfixer$suffix"
 $environment = "freakfixer-env"
 $apiApp = "freakfixer-api"
 $webApp = "freakfixer-web"
+$logWorkspace = "freakfixer-logs"
+$insights = "freakfixer-insights"
 $tag = (Get-Date -Format "yyyyMMdd-HHmmss")
 
 # --- Prerequisites ----------------------------------------------------------------
@@ -106,7 +108,8 @@ if ($LASTEXITCODE -ne 0) { throw "Docker isn't running. Start Docker Desktop and
 
 Step "Preparing the Azure CLI and resource providers"
 Invoke-Az extension add --name containerapp --upgrade --only-show-errors | Out-Null
-foreach ($provider in "Microsoft.App", "Microsoft.OperationalInsights", "Microsoft.ContainerRegistry", "Microsoft.Sql") {
+Invoke-Az extension add --name application-insights --upgrade --only-show-errors | Out-Null
+foreach ($provider in "Microsoft.App", "Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.ContainerRegistry", "Microsoft.Sql") {
     Invoke-Az provider register --namespace $provider --wait | Out-Null
 }
 
@@ -135,6 +138,20 @@ if (-not (Test-Az sql db show --name $database --server $sqlServer --resource-gr
         --use-free-limit --free-limit-exhaustion-behavior AutoPause -o none | Out-Null
 }
 $connection = "Server=tcp:$sqlServer.database.windows.net,1433;Database=$database;UID=$sqlAdmin;PWD=$($settings["AZURE_SQL_PASSWORD"]);Encrypt=True;TrustServerCertificate=False;MultipleActiveResultSets=True;Timeout=60"
+
+# --- Monitoring -------------------------------------------------------------------
+# Application Insights collects requests, SQL calls, exceptions and the booking log messages
+# from both apps. The first 5 GB of data a month are free, far more than a class project sends.
+Step "Application Insights $insights"
+if (-not (Test-Az monitor log-analytics workspace show --workspace-name $logWorkspace --resource-group $ResourceGroup)) {
+    Invoke-Az monitor log-analytics workspace create --workspace-name $logWorkspace --resource-group $ResourceGroup --location $Location -o none | Out-Null
+}
+$workspaceId = Invoke-Az monitor log-analytics workspace show --workspace-name $logWorkspace --resource-group $ResourceGroup --query id -o tsv
+if (-not (Test-Az monitor app-insights component show --app $insights --resource-group $ResourceGroup)) {
+    Invoke-Az monitor app-insights component create --app $insights --resource-group $ResourceGroup --location $Location `
+        --kind web --application-type web --workspace $workspaceId -o none | Out-Null
+}
+$insightsConnection = Invoke-Az monitor app-insights component show --app $insights --resource-group $ResourceGroup --query connectionString -o tsv
 
 # --- Images -----------------------------------------------------------------------
 Step "Container registry $registry"
@@ -179,8 +196,8 @@ function Deploy-App([string]$name, [string]$image, [string]$ingress, [string[]]$
 # catalog needs a sign-in token that only the website can mint (signed with JWT_KEY).
 Step "API app $apiApp"
 Deploy-App $apiApp $apiImage "external" `
-    @("db-connection=$connection", "jwt-key=$($settings["JWT_KEY"])") `
-    @("ConnectionStrings__ClinicDatabase=secretref:db-connection", "Jwt__SigningKey=secretref:jwt-key")
+    @("db-connection=$connection", "jwt-key=$($settings["JWT_KEY"])", "appinsights=$insightsConnection") `
+    @("ConnectionStrings__ClinicDatabase=secretref:db-connection", "Jwt__SigningKey=secretref:jwt-key", "APPLICATIONINSIGHTS_CONNECTION_STRING=secretref:appinsights", "OTEL_SERVICE_NAME=freakfixer-api")
 $apiHost = Invoke-Az containerapp show --name $apiApp --resource-group $ResourceGroup --query properties.configuration.ingress.fqdn -o tsv
 
 Step "Website app $webApp"
@@ -188,6 +205,8 @@ $webSecrets = @(
     "db-connection=$connection",
     "jwt-key=$($settings["JWT_KEY"])",
     "admin-password=$($settings["ADMIN_PASSWORD"])",
+    "appinsights=$insightsConnection",
+    "demo-password=$(if ($settings["DEMO_USER_PASSWORD"]) { $settings["DEMO_USER_PASSWORD"] } else { "none" })",
     "google-secret=$(if ($settings["GOOGLE_CLIENT_SECRET"]) { $settings["GOOGLE_CLIENT_SECRET"] } else { "none" })",
     "facebook-secret=$(if ($settings["FACEBOOK_APP_SECRET"]) { $settings["FACEBOOK_APP_SECRET"] } else { "none" })"
 )
@@ -197,8 +216,12 @@ $webEnv = @(
     "Api__BaseUrl=https://$apiHost/",
     "BootstrapAdmin__Email=$($settings["ADMIN_EMAIL"])",
     "BootstrapAdmin__Password=secretref:admin-password",
-    "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true"
+    "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true",
+    "APPLICATIONINSIGHTS_CONNECTION_STRING=secretref:appinsights",
+    "OTEL_SERVICE_NAME=freakfixer-web"
 )
+# Demo accounts (alice, ben, chloe, dr.morgan @freakfixer.test) are created when DEMO_USER_PASSWORD is set.
+if ($settings["DEMO_USER_PASSWORD"]) { $webEnv += "DemoUsers__Password=secretref:demo-password" }
 # Social sign-in is only switched on when both halves of a key pair are in .env.
 if ($settings["GOOGLE_CLIENT_ID"] -and $settings["GOOGLE_CLIENT_SECRET"]) {
     $webEnv += "Authentication__Google__ClientId=$($settings["GOOGLE_CLIENT_ID"])", "Authentication__Google__ClientSecret=secretref:google-secret"
@@ -212,6 +235,7 @@ $webHost = Invoke-Az containerapp show --name $webApp --resource-group $Resource
 Step "Done"
 Write-Host "Website: https://$webHost" -ForegroundColor Green
 Write-Host "Admin sign-in: $($settings["ADMIN_EMAIL"]) (password: ADMIN_PASSWORD in .env)"
+Write-Host "Monitoring: Azure portal > $ResourceGroup > $insights (Live metrics, Failures, Transaction search)"
 Write-Host "The first visit after a quiet spell can take up to a minute while the app and database wake up."
 Write-Host "For Google/Facebook sign-in, add these redirect URLs in their developer consoles:"
 Write-Host "  https://$webHost/signin-google"
