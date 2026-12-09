@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace FreakFixer.Web.Data.Migrations
+namespace FreakFixer.Api.Data.AccountMigrations
 {
     /// <inheritdoc />
     public partial class InitialIdentitySchema : Migration

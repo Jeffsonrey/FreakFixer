@@ -8,6 +8,7 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
 {
     public sealed record ServiceWrite(string Name, string? Description, int DurationMinutes, decimal Price, int CategoryId, bool IsActive);
     public sealed record CategoryOption(int Id, string Name);
+    public sealed record AccountInfo(string Id, string Email, List<string> Roles);
     private async Task<HttpRequestMessage> Request(HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, path);
@@ -15,6 +16,29 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
         if (principal?.Identity?.IsAuthenticated == true) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Create(principal));
         return request;
     }
+
+    // Account calls are made by the website itself (a Service token), not on behalf of a user.
+    private HttpRequestMessage ServiceRequest(HttpMethod method, string path, object body)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.CreateService());
+        return request;
+    }
+
+    private async Task<(AccountInfo? Account, string? Error)> AccountCall(string path, object body, CancellationToken ct)
+    {
+        using var request = ServiceRequest(HttpMethod.Post, path, body);
+        using var response = await http.SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) return (await response.Content.ReadFromJsonAsync<AccountInfo>(ct), null);
+        return (null, await ReadError(response, ct));
+    }
+
+    public Task<(AccountInfo? Account, string? Error)> Register(string email, string password, CancellationToken ct = default) =>
+        AccountCall("api/auth/register", new { email, password }, ct);
+    public Task<(AccountInfo? Account, string? Error)> Login(string email, string password, CancellationToken ct = default) =>
+        AccountCall("api/auth/login", new { email, password }, ct);
+    public Task<(AccountInfo? Account, string? Error)> ExternalLogin(string provider, string providerKey, string email, CancellationToken ct = default) =>
+        AccountCall("api/auth/external", new { provider, providerKey, email }, ct);
 
     public async Task<List<ServiceCard>> GetServices(CancellationToken ct = default) => await Get<List<ServiceCard>>("api/catalog/services", ct);
 
@@ -82,10 +106,10 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
     public async Task<List<PractitionerAccountCard>> GetAdminPractitioners(CancellationToken ct = default) =>
         await Get<List<PractitionerAccountCard>>("api/admin/practitioners", ct);
 
-    public async Task<(bool Success, string? Error)> LinkPractitioner(int id, string userId, string email, CancellationToken ct = default)
+    public async Task<(bool Success, string? Error)> LinkPractitioner(int id, string email, CancellationToken ct = default)
     {
         using var request = await Request(HttpMethod.Put, $"api/admin/practitioners/{id}/account");
-        request.Content = JsonContent.Create(new { userId, email });
+        request.Content = JsonContent.Create(new { email });
         using var response = await http.SendAsync(request, ct);
         return response.IsSuccessStatusCode ? (true, null) : (false, await ReadError(response, ct));
     }
@@ -116,8 +140,18 @@ public sealed class ClinicApiClient(HttpClient http, IHttpContextAccessor contex
 
     private static async Task<string> ReadError(HttpResponseMessage response, CancellationToken ct)
     {
+        // The API answers { "message": ... }, or a validation problem with an "errors" list.
+        const string fallback = "The request could not be completed.";
         var body = await response.Content.ReadAsStringAsync(ct);
-        try { return System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("message").GetString() ?? "The request could not be completed."; }
-        catch { return body.Length > 0 ? body : "The request could not be completed."; }
+        try
+        {
+            var root = System.Text.Json.JsonDocument.Parse(body).RootElement;
+            if (root.TryGetProperty("message", out var message)) return message.GetString() ?? fallback;
+            if (root.TryGetProperty("errors", out var errors))
+                return string.Join(" ", errors.EnumerateObject().SelectMany(e => e.Value.EnumerateArray()).Select(e => e.GetString()));
+            if (root.TryGetProperty("title", out var title)) return title.GetString() ?? fallback;
+        }
+        catch (System.Text.Json.JsonException) { }
+        return fallback;
     }
 }

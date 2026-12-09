@@ -3,9 +3,7 @@
 # 2. docker compose up -d --build
 # 3. Open http://<server>:8080 (put Caddy/nginx in front for HTTPS).
 
-x-database: &database
-  ConnectionStrings__ClinicDatabase: "Server=db;Database=FreakFixerClinic;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=True;MultipleActiveResultSets=true"
-  Jwt__SigningKey: "${JWT_KEY:?Set JWT_KEY in .env}"
+# Only the API connects to the database; the website reaches everything through the API.
 
 services:
   db:
@@ -22,7 +20,11 @@ services:
       context: .
       dockerfile: FreakFixer.Api/Dockerfile
     environment:
-      <<: *database
+      ConnectionStrings__ClinicDatabase: "Server=db;Database=FreakFixerClinic;User Id=sa;Password=${SA_PASSWORD:?Set SA_PASSWORD in .env};TrustServerCertificate=True;MultipleActiveResultSets=true"
+      Jwt__SigningKey: "${JWT_KEY:?Set JWT_KEY in .env}"
+      BootstrapAdmin__Email: "${ADMIN_EMAIL:-}"
+      BootstrapAdmin__Password: "${ADMIN_PASSWORD:-}"
+      DemoUsers__Password: "${DEMO_USER_PASSWORD:-}"
     depends_on:
       - db
     # Not published: only the website talks to the API, over the internal network.
@@ -33,11 +35,8 @@ services:
       context: .
       dockerfile: FreakFixer.Web/Dockerfile
     environment:
-      <<: *database
+      Jwt__SigningKey: "${JWT_KEY:?Set JWT_KEY in .env}"
       Api__BaseUrl: "http://api:8080/"
-      BootstrapAdmin__Email: "${ADMIN_EMAIL:-}"
-      BootstrapAdmin__Password: "${ADMIN_PASSWORD:-}"
-      DemoUsers__Password: "${DEMO_USER_PASSWORD:-}"
       Authentication__Google__ClientId: "${GOOGLE_CLIENT_ID:-}"
       Authentication__Google__ClientSecret: "${GOOGLE_CLIENT_SECRET:-}"
       Authentication__Facebook__AppId: "${FACEBOOK_APP_ID:-}"

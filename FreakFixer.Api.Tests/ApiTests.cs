@@ -22,6 +22,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 {
     public const string SigningKey = "test-only-signing-key-that-is-long-enough-for-hs256";
     public TestDatabase Database { get; } = new();
+    // Accounts get their own SQLite file (EnsureCreated only builds one context's tables per database).
+    private readonly string _accountsPath = Path.Combine(Path.GetTempPath(), $"freakfixer-accounts-{Guid.NewGuid():N}.db");
 
     static ApiFactory()
     {
@@ -37,6 +39,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<DbContextOptions<ClinicDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<ClinicDbContext>>();
             services.AddDbContext<ClinicDbContext>(o => o.UseSqlite(Database.ConnectionString));
+            services.RemoveAll<DbContextOptions<AccountDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<AccountDbContext>>();
+            services.AddDbContext<AccountDbContext>(o => o.UseSqlite($"Data Source={_accountsPath};Default Timeout=30"));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Database.Clock);
         });
@@ -54,7 +59,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) Database.Dispose();
+        if (disposing)
+        {
+            Database.Dispose();
+            try { File.Delete(_accountsPath); } catch (IOException) { }
+        }
     }
 }
 
@@ -109,6 +118,8 @@ public sealed class ApiTests : IClassFixture<ApiFactory>
     [InlineData("POST", "/api/appointments/1/approve")]
     [InlineData("GET", "/api/admin/services")]
     [InlineData("GET", "/api/admin/practitioners")]
+    [InlineData("POST", "/api/auth/login")]
+    [InlineData("GET", "/api/internal/data-protection-keys")]
     public async Task Members_get_403_on_admin_endpoints(string method, string path)
     {
         var response = await Client("member-403", "Member").SendAsync(new HttpRequestMessage(new HttpMethod(method), path));

@@ -1,8 +1,8 @@
-@using Microsoft.AspNetCore.Identity
-@inject SignInManager<ApplicationUser> SignInManager
+@using Microsoft.AspNetCore.Authentication
+@inject IAuthenticationSchemeProvider Schemes
 @{
     // Only providers whose keys are configured are registered, so only those get a button.
-    var configured = (await SignInManager.GetExternalAuthenticationSchemesAsync()).Select(scheme => scheme.Name).ToHashSet();
+    var configured = (await Schemes.GetAllSchemesAsync()).Select(scheme => scheme.Name).ToHashSet();
     var providers = new[] { "Google", "Facebook" }.Where(configured.Contains).ToList();
 }
 @if (providers.Count > 0)

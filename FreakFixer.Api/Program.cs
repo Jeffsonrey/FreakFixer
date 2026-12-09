@@ -1,5 +1,7 @@
 using FreakFixer.Api.Data;
+using FreakFixer.Api.Models;
 using FreakFixer.Api.Services;
+using Microsoft.AspNetCore.Identity;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +15,23 @@ if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddDbContext<ClinicDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("ClinicDatabase"), sql => sql.EnableRetryOnFailure()));
+var connection = builder.Configuration.GetConnectionString("ClinicDatabase");
+builder.Services.AddDbContext<ClinicDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+// Accounts (ASP.NET Identity) live in the same database, behind their own context. The API is the
+// only project that opens the database; the website signs people in through api/auth.
+builder.Services.AddDbContext<AccountDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+builder.Services.AddIdentityCore<ApplicationUser>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+    })
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<AccountDbContext>()
+    .AddSignInManager();
+builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IAppointmentService, AppointmentService>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
@@ -44,9 +62,14 @@ app.MapControllers();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
-    if (!db.Database.IsSqlServer()) await db.Database.EnsureCreatedAsync();
-    else if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup")) await DatabaseMigrationLock.ApplyMigrationsAsync(db.Database);
+    var accountsDb = scope.ServiceProvider.GetRequiredService<AccountDbContext>();
+    foreach (var database in new[] { db.Database, accountsDb.Database })
+    {
+        if (!database.IsSqlServer()) await database.EnsureCreatedAsync();
+        else if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup")) await DatabaseMigrationLock.ApplyMigrationsAsync(database);
+    }
     await CatalogSeed.EnsureSeededAsync(db);
+    await AccountSeed.EnsureSeededAsync(scope.ServiceProvider, app.Configuration);
 }
 app.Run();
 

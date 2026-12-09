@@ -176,7 +176,7 @@ if (-not (Test-Az containerapp env show --name $environment --resource-group $Re
     Invoke-Az containerapp env create --name $environment --resource-group $ResourceGroup --location $Location -o none | Out-Null
 }
 
-function Deploy-App([string]$name, [string]$image, [string]$ingress, [string[]]$secrets, [string[]]$envVars) {
+function Deploy-App([string]$name, [string]$image, [string]$ingress, [string[]]$secrets, [string[]]$envVars, [string[]]$oldEnvVars = @(), [string[]]$oldSecrets = @()) {
     if (-not (Test-Az containerapp show --name $name --resource-group $ResourceGroup)) {
         Invoke-Az containerapp create --name $name --resource-group $ResourceGroup --environment $environment `
             --image $image --ingress $ingress --target-port 8080 `
@@ -186,6 +186,13 @@ function Deploy-App([string]$name, [string]$image, [string]$ingress, [string[]]$
     } else {
         Invoke-Az containerapp secret set --name $name --resource-group $ResourceGroup --secrets @secrets -o none | Out-Null
         Invoke-Az containerapp update --name $name --resource-group $ResourceGroup --image $image --set-env-vars @envVars -o none | Out-Null
+        # Settings an earlier version used but this one doesn't: remove them (ignored if already gone).
+        $present = (Invoke-Az containerapp show --name $name --resource-group $ResourceGroup --query "properties.template.containers[0].env[].name" -o tsv) -split "`n"
+        $stale = @($oldEnvVars | Where-Object { $present -contains $_ })
+        if ($stale.Count -gt 0) { Invoke-Az containerapp update --name $name --resource-group $ResourceGroup --remove-env-vars @stale -o none | Out-Null }
+        $presentSecrets = (Invoke-Az containerapp secret list --name $name --resource-group $ResourceGroup --query "[].name" -o tsv) -split "`n"
+        $staleSecrets = @($oldSecrets | Where-Object { $presentSecrets -contains $_ })
+        if ($staleSecrets.Count -gt 0) { Invoke-Az containerapp secret remove --name $name --resource-group $ResourceGroup --secret-names @staleSecrets -o none | Out-Null }
         Invoke-Az containerapp ingress update --name $name --resource-group $ResourceGroup --type $ingress -o none | Out-Null
     }
 }
@@ -195,33 +202,42 @@ function Deploy-App([string]$name, [string]$image, [string]$ingress, [string[]]$
 # certificate and plain HTTP isn't allowed). Every API call except the public service
 # catalog needs a sign-in token that only the website can mint (signed with JWT_KEY).
 Step "API app $apiApp"
-Deploy-App $apiApp $apiImage "external" `
-    @("db-connection=$connection", "jwt-key=$($settings["JWT_KEY"])", "appinsights=$insightsConnection") `
-    @("ConnectionStrings__ClinicDatabase=secretref:db-connection", "Jwt__SigningKey=secretref:jwt-key", "APPLICATIONINSIGHTS_CONNECTION_STRING=secretref:appinsights", "OTEL_SERVICE_NAME=freakfixer-api")
+# The API is the only app with the database connection. It also owns the accounts, so the first
+# admin and the demo accounts (DEMO_USER_PASSWORD) are created by the API.
+$apiSecrets = @(
+    "db-connection=$connection",
+    "jwt-key=$($settings["JWT_KEY"])",
+    "appinsights=$insightsConnection",
+    "admin-password=$($settings["ADMIN_PASSWORD"])",
+    "demo-password=$(if ($settings["DEMO_USER_PASSWORD"]) { $settings["DEMO_USER_PASSWORD"] } else { "none" })"
+)
+$apiEnv = @(
+    "ConnectionStrings__ClinicDatabase=secretref:db-connection",
+    "Jwt__SigningKey=secretref:jwt-key",
+    "APPLICATIONINSIGHTS_CONNECTION_STRING=secretref:appinsights",
+    "OTEL_SERVICE_NAME=freakfixer-api",
+    "BootstrapAdmin__Email=$($settings["ADMIN_EMAIL"])",
+    "BootstrapAdmin__Password=secretref:admin-password"
+)
+if ($settings["DEMO_USER_PASSWORD"]) { $apiEnv += "DemoUsers__Password=secretref:demo-password" }
+Deploy-App $apiApp $apiImage "external" $apiSecrets $apiEnv
 $apiHost = Invoke-Az containerapp show --name $apiApp --resource-group $ResourceGroup --query properties.configuration.ingress.fqdn -o tsv
 
 Step "Website app $webApp"
+# The website has no database connection: it reaches everything through the API.
 $webSecrets = @(
-    "db-connection=$connection",
     "jwt-key=$($settings["JWT_KEY"])",
-    "admin-password=$($settings["ADMIN_PASSWORD"])",
     "appinsights=$insightsConnection",
-    "demo-password=$(if ($settings["DEMO_USER_PASSWORD"]) { $settings["DEMO_USER_PASSWORD"] } else { "none" })",
     "google-secret=$(if ($settings["GOOGLE_CLIENT_SECRET"]) { $settings["GOOGLE_CLIENT_SECRET"] } else { "none" })",
     "facebook-secret=$(if ($settings["FACEBOOK_APP_SECRET"]) { $settings["FACEBOOK_APP_SECRET"] } else { "none" })"
 )
 $webEnv = @(
-    "ConnectionStrings__ClinicDatabase=secretref:db-connection",
     "Jwt__SigningKey=secretref:jwt-key",
     "Api__BaseUrl=https://$apiHost/",
-    "BootstrapAdmin__Email=$($settings["ADMIN_EMAIL"])",
-    "BootstrapAdmin__Password=secretref:admin-password",
     "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true",
     "APPLICATIONINSIGHTS_CONNECTION_STRING=secretref:appinsights",
     "OTEL_SERVICE_NAME=freakfixer-web"
 )
-# Demo accounts (alice, ben, chloe, dr.morgan @freakfixer.test) are created when DEMO_USER_PASSWORD is set.
-if ($settings["DEMO_USER_PASSWORD"]) { $webEnv += "DemoUsers__Password=secretref:demo-password" }
 # Social sign-in is only switched on when both halves of a key pair are in .env.
 if ($settings["GOOGLE_CLIENT_ID"] -and $settings["GOOGLE_CLIENT_SECRET"]) {
     $webEnv += "Authentication__Google__ClientId=$($settings["GOOGLE_CLIENT_ID"])", "Authentication__Google__ClientSecret=secretref:google-secret"
@@ -229,7 +245,9 @@ if ($settings["GOOGLE_CLIENT_ID"] -and $settings["GOOGLE_CLIENT_SECRET"]) {
 if ($settings["FACEBOOK_APP_ID"] -and $settings["FACEBOOK_APP_SECRET"]) {
     $webEnv += "Authentication__Facebook__AppId=$($settings["FACEBOOK_APP_ID"])", "Authentication__Facebook__AppSecret=secretref:facebook-secret"
 }
-Deploy-App $webApp $webImage "external" $webSecrets $webEnv
+Deploy-App $webApp $webImage "external" $webSecrets $webEnv `
+    -oldEnvVars @("ConnectionStrings__ClinicDatabase", "BootstrapAdmin__Email", "BootstrapAdmin__Password", "DemoUsers__Password") `
+    -oldSecrets @("db-connection", "admin-password", "demo-password")
 $webHost = Invoke-Az containerapp show --name $webApp --resource-group $ResourceGroup --query properties.configuration.ingress.fqdn -o tsv
 
 Step "Done"

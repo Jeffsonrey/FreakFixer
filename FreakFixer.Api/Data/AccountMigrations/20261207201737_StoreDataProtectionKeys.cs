@@ -2,7 +2,7 @@
 
 #nullable disable
 
-namespace FreakFixer.Web.Data.Migrations
+namespace FreakFixer.Api.Data.AccountMigrations
 {
     /// <inheritdoc />
     public partial class StoreDataProtectionKeys : Migration
