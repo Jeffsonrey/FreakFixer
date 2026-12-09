@@ -10,17 +10,23 @@
     <div class="col-md-7"><label class="form-label">Description</label><input name="Description" class="form-control" maxlength="500" /></div>
     <div class="col-md-2 d-flex align-items-end"><button class="btn btn-dark">Add service</button></div>
 </form></section>
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Service</th><th>Category</th><th>Duration</th><th>Price</th><th>State</th><th></th></tr></thead><tbody>
+@* Each row is one form, but a <form> can't span table cells, so the form sits in the last cell and
+   the inputs in the other cells join it with form="service-{id}". That keeps every field under its heading. *@
+<div class="table-responsive"><table class="table align-middle service-editor">
+<thead><tr><th style="width:22%">Service</th><th style="width:16%">Category</th><th style="width:9%">Duration (min)</th><th style="width:10%">Price ($)</th><th>Description</th><th style="width:8%">Active</th><th style="width:13%"></th></tr></thead><tbody>
 @foreach (var s in Model)
 {
-    <tr><td colspan="6"><form asp-action="Save" method="post" class="row g-2 align-items-center"><input type="hidden" name="Id" value="@s.Id" />
-        <div class="col-lg-3"><input name="Name" value="@s.Name" class="form-control" required /></div>
-        <div class="col-lg-2"><select name="CategoryId" class="form-select">@foreach (var c in categories) { <option value="@c.Id" selected="@(c.Id == s.CategoryId)">@c.Name</option> }</select></div>
-        <div class="col-lg-1"><input name="DurationMinutes" type="number" min="15" max="480" value="@s.DurationMinutes" class="form-control" /></div>
-        <div class="col-lg-1"><input name="Price" type="number" min="0" step="0.01" value="@s.Price" class="form-control" /></div>
-        <div class="col-lg-2"><input name="Description" value="@s.Description" class="form-control" /></div>
-        <div class="col-lg-1"><label><input name="IsActive" type="checkbox" value="true" checked="@s.IsActive" /> Active</label><input name="IsActive" type="hidden" value="false" /></div>
-        <div class="col-lg-2 d-flex gap-2"><button class="btn btn-outline-dark btn-sm">Save</button>@if (s.IsActive) { <button class="btn btn-outline-danger btn-sm" formaction="@Url.Action("Archive")" name="id" value="@s.Id">Archive</button> }</div>
-    </form></td></tr>
+    var formId = $"service-{s.Id}";
+    <tr>
+        <td><input form="@formId" name="Name" value="@s.Name" class="form-control" required maxlength="100" aria-label="Name" /></td>
+        <td><select form="@formId" name="CategoryId" class="form-select" aria-label="Category">@foreach (var c in categories) { <option value="@c.Id" selected="@(c.Id == s.CategoryId)">@c.Name</option> }</select></td>
+        <td><input form="@formId" name="DurationMinutes" type="number" min="15" max="480" value="@s.DurationMinutes" class="form-control" aria-label="Duration in minutes" /></td>
+        <td><input form="@formId" name="Price" type="number" min="0" step="0.01" value="@s.Price" class="form-control" aria-label="Price" /></td>
+        <td><input form="@formId" name="Description" value="@s.Description" class="form-control" maxlength="500" aria-label="Description" /></td>
+        <td><label class="d-flex align-items-center gap-1 mb-0"><input form="@formId" name="IsActive" type="checkbox" value="true" checked="@s.IsActive" /> Active</label><input form="@formId" name="IsActive" type="hidden" value="false" /></td>
+        <td><form id="@formId" asp-action="Save" method="post" class="d-flex gap-2"><input type="hidden" name="Id" value="@s.Id" />
+            <button class="btn btn-outline-dark btn-sm">Save</button>@if (s.IsActive) { <button class="btn btn-outline-danger btn-sm" formaction="@Url.Action("Archive")" name="id" value="@s.Id">Archive</button> }
+        </form></td>
+    </tr>
 }
 </tbody></table></div>

@@ -1,5 +1,8 @@
 using FreakFixer.Api.Data;
+using FreakFixer.Api.Models;
 using FreakFixer.Api.Services;
+using Microsoft.AspNetCore.Identity;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -12,8 +15,30 @@ if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddDbContext<ClinicDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("ClinicDatabase")));
-builder.Services.AddScoped<AppointmentService>();
+var connection = builder.Configuration.GetConnectionString("ClinicDatabase");
+builder.Services.AddDbContext<ClinicDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+// Accounts (ASP.NET Identity) live in the same database, behind their own context. The API is the
+// only project that opens the database; the website signs people in through api/auth.
+builder.Services.AddDbContext<AccountDbContext>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+builder.Services.AddIdentityCore<ApplicationUser>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+    })
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<AccountDbContext>()
+    .AddSignInManager();
+builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IAppointmentService, AppointmentService>();
+builder.Services.AddScoped<ICatalogService, CatalogService>();
+// Application Insights: requests, SQL calls, exceptions and the booking log messages go to Azure
+// when a connection string is configured (on Azure). Locally nothing is sent.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.TokenValidationParameters = new TokenValidationParameters
@@ -33,19 +58,20 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-// Demo/catalog seed data is idempotent and migrations are kept explicit for deployment.
+// Schema, then the demo catalog. SQL Server uses the migrations; the tests' SQLite database is created directly.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
-    if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
-        await DatabaseMigrationLock.ApplyMigrationsAsync(db.Database);
-    if (!await db.Categories.AnyAsync())
+    var accountsDb = scope.ServiceProvider.GetRequiredService<AccountDbContext>();
+    foreach (var database in new[] { db.Database, accountsDb.Database })
     {
-        var categories = CatalogSeed.Create();
-        db.Categories.AddRange(categories.Categories);
-        db.Services.AddRange(categories.Services);
-        db.Practitioners.AddRange(categories.Practitioners);
-        await db.SaveChangesAsync();
+        if (!database.IsSqlServer()) await database.EnsureCreatedAsync();
+        else if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup")) await DatabaseMigrationLock.ApplyMigrationsAsync(database);
     }
+    await CatalogSeed.EnsureSeededAsync(db);
+    await AccountSeed.EnsureSeededAsync(scope.ServiceProvider, app.Configuration);
 }
 app.Run();
+
+// Lets the integration tests start the API in memory (WebApplicationFactory<Program>).
+public partial class Program;

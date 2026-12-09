@@ -11,48 +11,32 @@ namespace FreakFixer.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Roles = "Member,Admin")]
-public sealed class AppointmentsController(ClinicDbContext db, AppointmentService booking) : ControllerBase
+public sealed class AppointmentsController(ClinicDbContext db, IAppointmentService booking) : ControllerBase
 {
+    private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
+
     [HttpGet("availability")]
     public async Task<IActionResult> Availability([FromQuery] int serviceId, [FromQuery] int practitionerId, [FromQuery] DateOnly date, CancellationToken ct)
     {
-        var service = await db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.Id == serviceId && x.IsActive, ct);
-        if (service is null) return NotFound("Service was not found.");
-        if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return Ok(Array.Empty<DateTime>());
-        var tz = AppointmentService.ClinicTimeZone;
-        var localStart = date.ToDateTime(TimeOnly.MinValue);
-        var utcStart = TimeZoneInfo.ConvertTimeToUtc(localStart, tz);
-        var utcEnd = TimeZoneInfo.ConvertTimeToUtc(localStart.AddDays(1), tz);
-        var existing = await db.Appointments.AsNoTracking().Where(x => x.Status == AppointmentStatus.Booked &&
-            (x.PractitionerId == practitionerId || x.ClientId == User.FindFirstValue(ClaimTypes.NameIdentifier)) && x.StartUtc < utcEnd && x.EndUtc > utcStart)
-            .Select(x => new { x.StartUtc, x.EndUtc }).ToListAsync(ct);
-        var slots = new List<DateTime>();
-        for (var time = TimeSpan.FromHours(9); time + TimeSpan.FromMinutes(service.DurationMinutes) <= TimeSpan.FromHours(17); time += TimeSpan.FromMinutes(30))
-        {
-            var localSlot = date.ToDateTime(TimeOnly.FromTimeSpan(time));
-            var start = TimeZoneInfo.ConvertTimeToUtc(localSlot, tz);
-            var end = start.AddMinutes(service.DurationMinutes);
-            if (start > DateTime.UtcNow && existing.All(x => start >= x.EndUtc || end <= x.StartUtc)) slots.Add(start);
-        }
-        return Ok(slots);
+        var slots = await booking.GetAvailabilityAsync(serviceId, practitionerId, date, UserId, ct);
+        return slots is null ? NotFound(new { message = "Service was not found." }) : Ok(slots);
     }
 
     [HttpPost]
     public async Task<IActionResult> Book(BookAppointmentRequest request, CancellationToken ct)
     {
-        var id = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var email = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name ?? "unknown";
-        if (string.IsNullOrWhiteSpace(id)) return Unauthorized();
-        var result = await booking.BookAsync(id, email, request, ct);
+        if (string.IsNullOrWhiteSpace(UserId)) return Unauthorized();
+        var result = await booking.BookAsync(UserId, email, request, ct);
         if (result.Error is not null) return Conflict(new { message = result.Error });
-        return CreatedAtAction(nameof(Details), new { id = result.Appointment!.Id }, result.Appointment);
+        var created = await Query().SingleAsync(x => x.Id == result.Appointment!.Id, ct);
+        return CreatedAtAction(nameof(Details), new { id = created.Id }, ToResponse(created));
     }
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine(CancellationToken ct)
     {
-        var id = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var list = await Query().Where(x => x.ClientId == id).OrderBy(x => x.StartUtc).ToListAsync(ct);
+        var list = await Query().Where(x => x.ClientId == UserId).OrderBy(x => x.StartUtc).ToListAsync(ct);
         return Ok(list.Select(ToResponse));
     }
 
@@ -61,26 +45,44 @@ public sealed class AppointmentsController(ClinicDbContext db, AppointmentServic
     {
         var item = await Query().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return NotFound();
-        if (!User.IsInRole("Admin") && item.ClientId != User.FindFirstValue(ClaimTypes.NameIdentifier)) return Forbid();
+        if (!User.IsInRole("Admin") && item.ClientId != UserId) return Forbid();
         return Ok(ToResponse(item));
     }
 
     [HttpPost("{id:int}/cancel")]
-    public async Task<IActionResult> Cancel(int id, CancellationToken ct)
-    {
-        var item = await db.Appointments.SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (item is null) return NotFound();
-        if (!User.IsInRole("Admin") && item.ClientId != User.FindFirstValue(ClaimTypes.NameIdentifier)) return Forbid();
-        if (item.Status != AppointmentStatus.Booked) return Conflict(new { message = "Only booked appointments can be cancelled." });
-        item.Status = AppointmentStatus.Cancelled;
-        await db.SaveChangesAsync(ct);
-        return NoContent();
-    }
+    public async Task<IActionResult> Cancel(int id, CancellationToken ct) => ToResult(await booking.CancelAsync(id, UserId, User.IsInRole("Admin"), ct));
 
+    [HttpPost("{id:int}/approve")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Approve(int id, CancellationToken ct) => ToResult(await booking.ApproveAsync(id, ct));
+
+    [HttpPost("{id:int}/reject")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Reject(int id, CancellationToken ct) => ToResult(await booking.RejectAsync(id, ct));
+
+    // GET api/appointments/admin/all?from=2026-12-07&to=2026-12-14&practitionerId=1&status=Pending (all optional; dates are UTC)
     [HttpGet("admin/all")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> All(CancellationToken ct) => Ok((await Query().OrderBy(x => x.StartUtc).ToListAsync(ct)).Select(ToResponse));
+    public async Task<IActionResult> All([FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] int? practitionerId, [FromQuery] AppointmentStatus? status, CancellationToken ct)
+    {
+        if (from.HasValue && to.HasValue && to <= from) return ValidationProblem(detail: "'to' must be after 'from'.");
+        var query = Query();
+        if (from.HasValue) query = query.Where(x => x.EndUtc > from.Value);
+        if (to.HasValue) query = query.Where(x => x.StartUtc < to.Value);
+        if (practitionerId.HasValue) query = query.Where(x => x.PractitionerId == practitionerId.Value);
+        if (status.HasValue) query = query.Where(x => x.Status == status.Value);
+        return Ok((await query.OrderBy(x => x.StartUtc).ToListAsync(ct)).Select(ToResponse));
+    }
+
+    private IActionResult ToResult(ChangeResult result) => result.Outcome switch
+    {
+        ChangeOutcome.Done => NoContent(),
+        ChangeOutcome.NotFound => NotFound(new { message = result.Message }),
+        ChangeOutcome.Forbidden => Forbid(),
+        _ => Conflict(new { message = result.Message })
+    };
 
     private IQueryable<Appointment> Query() => db.Appointments.AsNoTracking().Include(x => x.Service).Include(x => x.Practitioner);
-    private static AppointmentResponse ToResponse(Appointment x) => new(x.Id, x.Service!.Name, x.Practitioner!.Name, x.StartUtc, x.EndUtc, x.Status.ToString(), x.ClientEmail);
+    private static AppointmentResponse ToResponse(Appointment x) =>
+        new(x.Id, x.Service!.Name, x.Practitioner!.Name, x.StartUtc, x.EndUtc, x.Status.ToString(), x.ClientEmail, x.PractitionerId);
 }

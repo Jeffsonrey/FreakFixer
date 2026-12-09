@@ -18,7 +18,7 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(ServiceWriteRequest request, CancellationToken ct)
     {
-        var error = Validate(request);
+        var error = await Validate(request);
         if (error is not null) return BadRequest(new { message = error });
         var service = new ClinicService { Name = request.Name.Trim(), Description = request.Description, DurationMinutes = request.DurationMinutes, Price = request.Price, CategoryId = request.CategoryId, IsActive = request.IsActive };
         db.Services.Add(service);
@@ -31,7 +31,7 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     {
         var service = await db.Services.FindAsync([id], ct);
         if (service is null) return NotFound();
-        var error = Validate(request);
+        var error = await Validate(request);
         if (error is not null) return BadRequest(new { message = error });
         service.Name = request.Name.Trim(); service.Description = request.Description; service.DurationMinutes = request.DurationMinutes;
         service.Price = request.Price; service.CategoryId = request.CategoryId; service.IsActive = request.IsActive;
@@ -52,6 +52,8 @@ public sealed class AdminServicesController(ClinicDbContext db) : ControllerBase
     private async Task<string?> Validate(ServiceWriteRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return "A service name is required.";
+        if (r.Name.Trim().Length > 100) return "The service name can be at most 100 characters.";
+        if (r.Description?.Length > 500) return "The description can be at most 500 characters.";
         if (r.DurationMinutes is < 15 or > 480) return "Duration must be between 15 and 480 minutes.";
         if (r.Price < 0) return "Price must be zero or greater.";
         if (!await db.Categories.AnyAsync(x => x.Id == r.CategoryId, HttpContext.RequestAborted)) return "Choose a valid category.";

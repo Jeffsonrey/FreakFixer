@@ -1,6 +1,32 @@
 @model List<FreakFixer.Web.Models.AppointmentCard>
-@{ ViewData["Title"] = "Clinic appointments"; var tz = FreakFixer.Web.Services.ClinicClock.TimeZone; }
-<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>All appointments</h1></div>
+@using FreakFixer.Web.Services
+@{
+    ViewData["Title"] = "Clinic appointments";
+    var tz = ClinicClock.TimeZone;
+    var pending = Model.Where(x => x.Status == "Pending").ToList();
+}
+<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>All appointments</h1><a class="btn btn-outline-dark" asp-action="Calendar">Calendar view</a></div>
+@if (TempData["Message"] is not null) { <div class="alert alert-success">@TempData["Message"]</div> }
+@if (TempData["Error"] is not null) { <div class="alert alert-danger">@TempData["Error"]</div> }
+<p>@pending.Count @(pending.Count == 1 ? "request is" : "requests are") waiting for approval.</p>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Time (Montréal)</th><th>Client</th><th>Service</th><th>Practitioner</th><th>Status</th><th></th></tr></thead><tbody>
-@foreach (var item in Model) { var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(item.StartUtc, DateTimeKind.Utc), tz); <tr><td>@local.ToString("MMM d, yyyy · h:mm tt")</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@item.Practitioner</td><td>@item.Status</td><td>@if (item.Status == "Booked") { <form asp-action="AdminCancel" method="post"><input type="hidden" name="id" value="@item.Id"/><button class="btn btn-outline-danger btn-sm">Cancel</button></form> }</td></tr> }
+@foreach (var item in Model.OrderBy(x => x.Status == "Pending" ? 0 : 1).ThenBy(x => x.StartUtc))
+{
+    var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(item.StartUtc, DateTimeKind.Utc), tz);
+    <tr>
+        <td>@local.ToString("MMM d, yyyy · h:mm tt")</td><td>@item.ClientEmail</td><td>@item.Service</td><td>@item.Practitioner</td>
+        <td><span class="tag @AppointmentStatusText.CssClass(item.Status)">@AppointmentStatusText.Label(item.Status)</span></td>
+        <td><div class="d-flex gap-2">
+            @if (item.Status == "Pending")
+            {
+                <form asp-action="Approve" method="post"><input type="hidden" name="id" value="@item.Id"/><button class="btn btn-success btn-sm">Approve</button></form>
+                <form asp-action="Reject" method="post"><input type="hidden" name="id" value="@item.Id"/><button class="btn btn-outline-secondary btn-sm">Reject</button></form>
+            }
+            @if (AppointmentStatusText.CanCancel(item.Status))
+            {
+                <form asp-action="AdminCancel" method="post"><input type="hidden" name="id" value="@item.Id"/><button class="btn btn-outline-danger btn-sm">Cancel</button></form>
+            }
+        </div></td>
+    </tr>
+}
 </tbody></table></div>

@@ -1,0 +1,84 @@
+@model FreakFixer.Web.Models.CalendarViewModel
+@using FreakFixer.Web.Services
+@{
+    ViewData["Title"] = "Clinic calendar";
+    var tz = ClinicClock.TimeZone;
+    const int slotMinutes = 30, openHour = 9, closeHour = 17;
+    var rows = (closeHour - openHour) * 60 / slotMinutes;
+    var days = Enumerable.Range(0, 5).Select(i => Model.WeekStart.AddDays(i)).ToList();
+    var returnTo = Context.Request.Path + Context.Request.QueryString;
+    DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz);
+    // Appointments that overlap on the same day go side by side in "lanes".
+    List<(FreakFixer.Web.Models.AppointmentCard Item, int Lane)> Lanes(List<FreakFixer.Web.Models.AppointmentCard> items, out int count)
+    {
+        var laneEnds = new List<DateTime>(); var placed = new List<(FreakFixer.Web.Models.AppointmentCard, int)>();
+        foreach (var item in items.OrderBy(x => x.StartUtc))
+        {
+            var lane = laneEnds.FindIndex(end => end <= item.StartUtc);
+            if (lane < 0) { lane = laneEnds.Count; laneEnds.Add(item.EndUtc); } else laneEnds[lane] = item.EndUtc;
+            placed.Add((item, lane));
+        }
+        count = Math.Max(1, laneEnds.Count);
+        return placed;
+    }
+}
+<div class="page-heading"><p class="eyebrow">STAFF AREA</p><h1>Clinic calendar</h1><a class="btn btn-outline-dark" asp-action="Admin">List view</a></div>
+@if (TempData["Message"] is not null) { <div class="alert alert-success">@TempData["Message"]</div> }
+@if (TempData["Error"] is not null) { <div class="alert alert-danger">@TempData["Error"]</div> }
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+    <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-week="@Model.WeekStart.AddDays(-7).ToString("yyyy-MM-dd")" asp-route-practitionerId="@Model.PractitionerId">← Previous week</a>
+    <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-practitionerId="@Model.PractitionerId">This week</a>
+    <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-week="@Model.WeekStart.AddDays(7).ToString("yyyy-MM-dd")" asp-route-practitionerId="@Model.PractitionerId">Next week →</a>
+    <input type="hidden" name="week" value="@Model.WeekStart.ToString("yyyy-MM-dd")" />
+    <div class="ms-md-auto"><label class="form-label mb-1" for="practitionerId">Practitioner</label>
+        <select id="practitionerId" name="practitionerId" class="form-select" onchange="this.form.submit()"><option value="">All practitioners</option>
+        @foreach (var p in Model.Practitioners) { <option value="@p.Id" selected="@(p.Id == Model.PractitionerId)">@p.Name</option> }</select></div>
+    <noscript><button class="btn btn-dark">Show</button></noscript>
+</form>
+<p class="text-muted">Week of @Model.WeekStart.ToString("MMMM d, yyyy") · Montréal time · <span class="tag status-pending">Waiting for approval</span> <span class="tag status-booked">Confirmed</span></p>
+<div class="clinic-calendar" style="--rows:@rows">
+    <div class="cal-corner"></div>
+    @foreach (var d in days) { <div class="cal-day-head">@d.ToString("ddd MMM d")</div> }
+    <div class="cal-times">@for (var r = 0; r < rows; r += 2) { <div style="grid-row:@(r + 1) / span 2">@(new TimeOnly(openHour, 0).AddMinutes(r * slotMinutes).ToString("h:mm tt"))</div> }</div>
+    @foreach (var d in days)
+    {
+        var placed = Lanes(Model.Appointments.Where(x => DateOnly.FromDateTime(Local(x.StartUtc)) == d).ToList(), out var laneCount);
+        <div class="cal-day" style="grid-template-columns:repeat(@laneCount, minmax(0, 1fr))">
+            @foreach (var (item, lane) in placed)
+            {
+                var start = Local(item.StartUtc); var end = Local(item.EndUtc);
+                var row = Math.Max(0, (int)((start.TimeOfDay - TimeSpan.FromHours(openHour)).TotalMinutes / slotMinutes));
+                var span = Math.Max(1, (int)Math.Ceiling((end - start).TotalMinutes / slotMinutes));
+                <div tabindex="0" class="cal-event @AppointmentStatusText.CssClass(item.Status)" style="grid-row:@(row + 1) / span @span; grid-column:@(lane + 1)"
+                     title="@item.Service with @item.Practitioner, @start.ToString("h:mm tt")–@end.ToString("h:mm tt"), @item.ClientEmail (@AppointmentStatusText.Label(item.Status))">
+                    <strong>@start.ToString("h:mm")–@end.ToString("h:mm tt")</strong>
+                    <span>@item.Service</span><span class="small">@item.Practitioner</span><span class="small text-truncate">@item.ClientEmail</span>
+                    @if (item.Status == "Pending")
+                    {
+                        <div class="d-flex gap-1 mt-1">
+                            <form asp-action="Approve" method="post"><input type="hidden" name="id" value="@item.Id"/><input type="hidden" name="returnTo" value="@returnTo"/><button class="btn btn-success btn-xs">Approve</button></form>
+                            <form asp-action="Reject" method="post"><input type="hidden" name="id" value="@item.Id"/><input type="hidden" name="returnTo" value="@returnTo"/><button class="btn btn-outline-secondary btn-xs">Reject</button></form>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+@if (Model.Appointments.Count == 0) { <div class="empty-state mt-3">No pending or confirmed appointments this week.</div> }
+@{ var waiting = Model.Appointments.Where(x => x.Status == "Pending").OrderBy(x => x.StartUtc).ToList(); }
+@if (waiting.Count > 0)
+{
+    <h2 class="h5 mt-4">Waiting for approval this week</h2>
+    <div class="table-responsive"><table class="table align-middle"><tbody>
+    @foreach (var item in waiting)
+    {
+        var start = Local(item.StartUtc);
+        <tr><td>@start.ToString("ddd MMM d · h:mm tt")</td><td>@item.Service</td><td>@item.Practitioner</td><td>@item.ClientEmail</td>
+            <td><div class="d-flex gap-2">
+                <form asp-action="Approve" method="post"><input type="hidden" name="id" value="@item.Id"/><input type="hidden" name="returnTo" value="@returnTo"/><button class="btn btn-success btn-sm">Approve</button></form>
+                <form asp-action="Reject" method="post"><input type="hidden" name="id" value="@item.Id"/><input type="hidden" name="returnTo" value="@returnTo"/><button class="btn btn-outline-secondary btn-sm">Reject</button></form>
+            </div></td></tr>
+    }
+    </tbody></table></div>
+}

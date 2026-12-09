@@ -30,7 +30,8 @@
                     <div class="navbar-nav align-items-center gap-2">
                         @if (User.Identity?.IsAuthenticated == true)
                         {
-                            @if (User.IsInRole("Admin")) { <a class="nav-link" asp-controller="Appointments" asp-action="Admin">Appointments</a><a class="nav-link" asp-controller="AdminServices" asp-action="Index">Services</a> }
+                            @if (User.IsInRole("Doctor")) { <a class="nav-link" asp-controller="Schedule" asp-action="Index">My schedule</a> }
+                            @if (User.IsInRole("Admin")) { <a class="nav-link" asp-controller="Appointments" asp-action="Admin">Appointments</a><a class="nav-link" asp-controller="Appointments" asp-action="Calendar">Calendar</a><a class="nav-link" asp-controller="AdminServices" asp-action="Index">Services</a><a class="nav-link" asp-controller="AdminPractitioners" asp-action="Index">Practitioners</a> }
                             <span class="small text-muted">@User.Identity.Name</span>
                             <form asp-controller="Account" asp-action="Logout" method="post"><button class="btn btn-outline-dark btn-sm">Sign out</button></form>
                         }
