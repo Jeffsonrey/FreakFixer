@@ -26,7 +26,10 @@ public sealed class AppointmentsController(ClinicApiClient api) : Controller
         model.Practitioners = await api.GetPractitioners(ct);
         if (action == "slots")
         {
-            model.SlotsUtc = await api.GetAvailability(model.ServiceId, model.PractitionerId, model.Date, ct);
+            // Without a service and a practitioner there is nothing to look up: say so instead of calling the API.
+            if (model.ServiceId <= 0) ModelState.AddModelError(string.Empty, "Choose a service first.");
+            else if (model.PractitionerId <= 0) ModelState.AddModelError(string.Empty, "Choose a practitioner first.");
+            else model.SlotsUtc = await api.GetAvailability(model.ServiceId, model.PractitionerId, model.Date, ct);
             return View(model);
         }
         if (!model.SelectedStartUtc.HasValue) ModelState.AddModelError(nameof(model.SelectedStartUtc), "Select an available appointment time.");
@@ -35,7 +38,8 @@ public sealed class AppointmentsController(ClinicApiClient api) : Controller
         if (!result.Success)
         {
             ModelState.AddModelError(string.Empty, result.Error ?? "The booking could not be completed.");
-            model.SlotsUtc = await api.GetAvailability(model.ServiceId, model.PractitionerId, model.Date, ct);
+            if (model.ServiceId > 0 && model.PractitionerId > 0)
+                model.SlotsUtc = await api.GetAvailability(model.ServiceId, model.PractitionerId, model.Date, ct);
             return View(model);
         }
         TempData["Message"] = "Your request was sent. The time is held for you until the clinic approves it.";
